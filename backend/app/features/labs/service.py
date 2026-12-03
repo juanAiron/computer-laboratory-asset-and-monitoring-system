@@ -1,25 +1,410 @@
 import re
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.features.labs.models import LabRoom, LabStation
+from app.features.labs.models import (
+    LabReservation,
+    LabReservationStatus,
+    LabRoom,
+    LabStation,
+)
 from app.features.labs.schemas import (
+    LabReservationCreate,
+    LabReservationResponse,
+    LabReservationReview,
     LabRoomCreate,
     LabRoomDetailResponse,
     LabStationCreate,
     StationOccupancyOut,
 )
-from app.features.sessions.models import StationLog
-from app.features.users.models import User
+from app.features.sessions.models import ClassSchedule, StationLog
+from app.features.users.models import User, UserRole
 from app.shared.audit import AuditLog
 
 SCHEDULE_ROOM_CODE_PATTERN = re.compile(r"D[0-9]{3}(?:-[A-Z0-9]{1,6})?")
+RESERVATION_TIMEZONE = ZoneInfo("Asia/Manila")
+MAX_PENDING_STUDENT_RESERVATIONS = 2
 
 
 def list_labs(db: Session) -> list[LabRoom]:
     return list(db.scalars(select(LabRoom).where(LabRoom.is_active.is_(True)).order_by(LabRoom.code)).all())
+
+
+def _serialize_lab_reservation(
+    reservation: LabReservation,
+    lab: LabRoom,
+    requester: User,
+) -> LabReservationResponse:
+    return LabReservationResponse(
+        id=reservation.id,
+        lab_room_id=lab.id,
+        lab_code=lab.code,
+        lab_name=lab.name,
+        instructor_id=requester.id,
+        instructor_name=requester.full_name,
+        requester_id=requester.id,
+        requester_name=requester.full_name,
+        requester_role=requester.role,
+        start_at=_stored_datetime_utc(reservation.start_at),
+        end_at=_stored_datetime_utc(reservation.end_at),
+        course_name=reservation.course_name,
+        purpose=reservation.purpose,
+        activity_type=reservation.activity_type,
+        department=reservation.department,
+        endorser_name=reservation.endorser_name,
+        equipment_brought=reservation.equipment_brought,
+        remarks=reservation.remarks,
+        participants=reservation.participants,
+        attendee_count=reservation.attendee_count,
+        status=reservation.status,
+        reviewed_by_id=reservation.reviewed_by_id,
+        review_note=reservation.review_note,
+        reviewed_at=(
+            _stored_datetime_utc(reservation.reviewed_at)
+            if reservation.reviewed_at
+            else None
+        ),
+        created_at=_stored_datetime_utc(reservation.created_at),
+    )
+
+
+def _stored_datetime_utc(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _normalize_reservation_datetime(value: datetime) -> datetime:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Reservation times must include a timezone.",
+        )
+    return _stored_datetime_utc(value)
+
+
+def _validate_reservation_slot(
+    db: Session,
+    lab: LabRoom,
+    start_at: datetime,
+    end_at: datetime,
+    exclude_reservation_id: int | None = None,
+) -> None:
+    now = datetime.now(UTC)
+    if start_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Reservation must start in the future.",
+        )
+    if end_at <= start_at:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Reservation end time must be after its start time.",
+        )
+
+    local_start = start_at.astimezone(RESERVATION_TIMEZONE)
+    local_end = end_at.astimezone(RESERVATION_TIMEZONE)
+    if local_start.date() != local_end.date():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A lab reservation must start and end on the same day.",
+        )
+
+    schedule_conflict = db.scalar(
+        select(ClassSchedule.id).where(
+            ClassSchedule.room_code == lab.code,
+            ClassSchedule.day_of_week == local_start.weekday(),
+            ClassSchedule.start_time < local_end.time().replace(tzinfo=None),
+            ClassSchedule.end_time > local_start.time().replace(tzinfo=None),
+        )
+    )
+    if schedule_conflict is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The lab has a scheduled class during that time.",
+        )
+
+    reservation_query = select(LabReservation.id).where(
+        LabReservation.lab_room_id == lab.id,
+        LabReservation.status.in_(
+            (LabReservationStatus.PENDING, LabReservationStatus.APPROVED)
+        ),
+        LabReservation.start_at < end_at,
+        LabReservation.end_at > start_at,
+    )
+    if exclude_reservation_id is not None:
+        reservation_query = reservation_query.where(LabReservation.id != exclude_reservation_id)
+    if db.scalar(reservation_query) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The lab already has a pending or approved reservation during that time.",
+        )
+
+
+def create_lab_reservation(
+    db: Session,
+    payload: LabReservationCreate,
+    requester: User,
+) -> LabReservationResponse:
+    start_at = _normalize_reservation_datetime(payload.start_at)
+    end_at = _normalize_reservation_datetime(payload.end_at)
+    course_name = payload.course_name.strip()
+    purpose = payload.purpose.strip()
+    department = payload.department.strip()
+    endorser_name = payload.endorser_name.strip()
+    equipment_brought = payload.equipment_brought.strip() or "None"
+    remarks = payload.remarks.strip()
+    participants = [
+        {
+            "id_number": participant.id_number.strip(),
+            "name": participant.name.strip(),
+        }
+        for participant in payload.participants
+    ]
+    if (
+        len(course_name) < 2
+        or len(purpose) < 5
+        or len(department) < 2
+        or len(endorser_name) < 2
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "Course and year, activity details, department, and endorser are required."
+            ),
+        )
+    if any(not participant["id_number"] or not participant["name"] for participant in participants):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Each participant must include an ID number and name.",
+        )
+    if requester.role == UserRole.STUDENT:
+        if not participants:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Student requests must include at least one participant.",
+            )
+        if payload.attendee_count is not None and payload.attendee_count != len(participants):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Attendee count must match the participant list.",
+            )
+        db.scalar(
+            select(User.id)
+            .where(User.id == requester.id)
+            .with_for_update()
+        )
+        pending_count = db.scalar(
+            select(func.count(LabReservation.id)).where(
+                LabReservation.instructor_id == requester.id,
+                LabReservation.status == LabReservationStatus.PENDING,
+            )
+        ) or 0
+        if pending_count >= MAX_PENDING_STUDENT_RESERVATIONS:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Students may have up to two pending lab reservations. "
+                    "Wait for approval before submitting another reservation."
+                ),
+            )
+        attendee_count = len(participants)
+    else:
+        if participants:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Only student requests may include participant details.",
+            )
+        if payload.attendee_count is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Attendee count is required.",
+            )
+        attendee_count = payload.attendee_count
+
+    lab = db.scalar(
+        select(LabRoom)
+        .where(LabRoom.id == payload.lab_room_id, LabRoom.is_active.is_(True))
+        .with_for_update()
+    )
+    if not lab:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Active lab not found")
+    if attendee_count > lab.capacity:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Attendee count exceeds this lab's capacity of {lab.capacity}.",
+        )
+
+    _validate_reservation_slot(db, lab, start_at, end_at)
+    reservation = LabReservation(
+        lab_room_id=lab.id,
+        instructor_id=requester.id,
+        start_at=start_at,
+        end_at=end_at,
+        course_name=course_name,
+        purpose=purpose,
+        activity_type=payload.activity_type,
+        department=department,
+        endorser_name=endorser_name,
+        equipment_brought=equipment_brought,
+        remarks=remarks,
+        participants=participants,
+        attendee_count=attendee_count,
+    )
+    db.add(reservation)
+    db.flush()
+    db.add(
+        AuditLog(
+            actor_id=requester.id,
+            action="LAB_RESERVATION_REQUESTED",
+            entity_type="lab_reservation",
+            entity_id=reservation.id,
+            details=(
+                f"{requester.role.value.title()} requested {lab.code} for {course_name}"
+            ),
+        )
+    )
+    db.commit()
+    db.refresh(reservation)
+    return _serialize_lab_reservation(reservation, lab, requester)
+
+
+def list_my_lab_reservations(db: Session, requester_id: int) -> list[LabReservationResponse]:
+    rows = db.execute(
+        select(LabReservation, LabRoom, User)
+        .join(LabRoom, LabReservation.lab_room_id == LabRoom.id)
+        .join(User, LabReservation.instructor_id == User.id)
+        .where(LabReservation.instructor_id == requester_id)
+        .order_by(LabReservation.start_at.desc())
+    ).all()
+    return [
+        _serialize_lab_reservation(reservation, lab, requester)
+        for reservation, lab, requester in rows
+    ]
+
+
+def list_lab_reservation_requests(
+    db: Session,
+    status_filter: LabReservationStatus | None = None,
+) -> list[LabReservationResponse]:
+    query = (
+        select(LabReservation, LabRoom, User)
+        .join(LabRoom, LabReservation.lab_room_id == LabRoom.id)
+        .join(User, LabReservation.instructor_id == User.id)
+        .order_by(LabReservation.start_at.asc())
+    )
+    if status_filter is not None:
+        query = query.where(LabReservation.status == status_filter)
+    rows = db.execute(query).all()
+    return [
+        _serialize_lab_reservation(reservation, lab, requester)
+        for reservation, lab, requester in rows
+    ]
+
+
+def review_lab_reservation(
+    db: Session,
+    reservation_id: int,
+    payload: LabReservationReview,
+    reviewer: User,
+) -> LabReservationResponse:
+    reservation = db.scalar(
+        select(LabReservation)
+        .where(LabReservation.id == reservation_id)
+        .with_for_update()
+    )
+    if not reservation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
+    if reservation.status != LabReservationStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only pending reservations can be reviewed.",
+        )
+
+    lab = db.get(LabRoom, reservation.lab_room_id)
+    requester = db.get(User, reservation.instructor_id)
+    if not lab or not requester:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation details not found")
+    if payload.decision == "approve":
+        _validate_reservation_slot(
+            db,
+            lab,
+            _stored_datetime_utc(reservation.start_at),
+            _stored_datetime_utc(reservation.end_at),
+            exclude_reservation_id=reservation.id,
+        )
+        if reservation.attendee_count > lab.capacity:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The requested attendee count now exceeds the lab capacity.",
+            )
+
+    reservation.status = (
+        LabReservationStatus.APPROVED
+        if payload.decision == "approve"
+        else LabReservationStatus.DENIED
+    )
+    reservation.reviewed_by_id = reviewer.id
+    reservation.review_note = payload.note.strip() if payload.note and payload.note.strip() else None
+    reservation.reviewed_at = datetime.now(UTC)
+    db.add(
+        AuditLog(
+            actor_id=reviewer.id,
+            action=f"LAB_RESERVATION_{reservation.status.value.upper()}",
+            entity_type="lab_reservation",
+            entity_id=reservation.id,
+            details=f"{reservation.status.value.title()} lab reservation for {lab.code}",
+        )
+    )
+    db.commit()
+    db.refresh(reservation)
+    return _serialize_lab_reservation(reservation, lab, requester)
+
+
+def cancel_lab_reservation(
+    db: Session,
+    reservation_id: int,
+    requester: User,
+) -> LabReservationResponse:
+    reservation = db.scalar(
+        select(LabReservation)
+        .where(
+            LabReservation.id == reservation_id,
+            LabReservation.instructor_id == requester.id,
+        )
+        .with_for_update()
+    )
+    if not reservation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found")
+    if reservation.status not in (LabReservationStatus.PENDING, LabReservationStatus.APPROVED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This reservation can no longer be cancelled.",
+        )
+    if _stored_datetime_utc(reservation.start_at) <= datetime.now(UTC):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A reservation cannot be cancelled after it has started.",
+        )
+
+    reservation.status = LabReservationStatus.CANCELLED
+    db.add(
+        AuditLog(
+            actor_id=requester.id,
+            action="LAB_RESERVATION_CANCELLED",
+            entity_type="lab_reservation",
+            entity_id=reservation.id,
+            details=f"{requester.role.value.title()} cancelled a lab reservation.",
+        )
+    )
+    lab = db.get(LabRoom, reservation.lab_room_id)
+    db.commit()
+    db.refresh(reservation)
+    return _serialize_lab_reservation(reservation, lab, requester)
 
 
 def create_lab(db: Session, payload: LabRoomCreate, actor: User) -> LabRoom:

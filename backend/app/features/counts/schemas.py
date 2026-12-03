@@ -15,7 +15,7 @@ class CountScanRequest(BaseModel):
 class CountItemOut(BaseModel):
     id: int
     asset_id: int
-    asset_tag: str
+    asset_tag: str | None
     asset_name: str
     status: CountItemStatus
     scanned_at: datetime | None

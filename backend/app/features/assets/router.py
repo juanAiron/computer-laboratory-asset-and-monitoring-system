@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Header, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.core.permissions import require_role
@@ -126,14 +126,54 @@ def create_asset(
     return service.create_asset(db, payload, current_user)
 
 
+@router.get("/{asset_id}/edit-lock")
+def get_asset_edit_lock(
+    asset_id: int,
+    _: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    db: Session = Depends(get_db),
+):
+    return service.get_asset_edit_lock(db, asset_id)
+
+
+@router.post("/{asset_id}/edit-lock")
+def acquire_asset_edit_lock(
+    asset_id: int,
+    current_user: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    db: Session = Depends(get_db),
+):
+    return service.acquire_asset_edit_lock(db, asset_id, current_user)
+
+
+@router.post("/{asset_id}/edit-lock/heartbeat")
+def renew_asset_edit_lock(
+    asset_id: int,
+    current_user: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    edit_lock_token: str | None = Header(default=None, alias="X-Asset-Edit-Lock-Token"),
+    db: Session = Depends(get_db),
+):
+    return service.renew_asset_edit_lock(db, asset_id, current_user, edit_lock_token)
+
+
+@router.delete("/{asset_id}/edit-lock", status_code=status.HTTP_204_NO_CONTENT)
+def release_asset_edit_lock(
+    asset_id: int,
+    current_user: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    edit_lock_token: str | None = Header(default=None, alias="X-Asset-Edit-Lock-Token"),
+    db: Session = Depends(get_db),
+):
+    service.release_asset_edit_lock(db, asset_id, current_user, edit_lock_token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.patch("/{asset_id}", response_model=AssetResponse)
 def update_asset(
     asset_id: int,
     payload: AssetUpdate,
     current_user: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    edit_lock_token: str | None = Header(default=None, alias="X-Asset-Edit-Lock-Token"),
     db: Session = Depends(get_db),
 ):
-    return service.update_asset(db, asset_id, payload, current_user)
+    return service.update_asset(db, asset_id, payload, current_user, edit_lock_token)
 
 
 @router.post("/{asset_id}/image", response_model=AssetResponse)
@@ -141,15 +181,28 @@ async def upload_asset_image(
     asset_id: int,
     file: UploadFile = File(...),
     current_user: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    edit_lock_token: str | None = Header(default=None, alias="X-Asset-Edit-Lock-Token"),
     db: Session = Depends(get_db),
 ):
-    return await service.upload_asset_image(db, asset_id, file, current_user)
+    return await service.upload_asset_image(db, asset_id, file, current_user, edit_lock_token)
 
 
 @router.post("/{asset_id}/archive", response_model=AssetResponse)
 def archive_asset(
     asset_id: int,
     current_user: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    edit_lock_token: str | None = Header(default=None, alias="X-Asset-Edit-Lock-Token"),
     db: Session = Depends(get_db),
 ):
-    return service.archive_asset(db, asset_id, current_user)
+    return service.archive_asset(db, asset_id, current_user, edit_lock_token)
+
+
+@router.delete("/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_asset(
+    asset_id: int,
+    current_user: User = Depends(require_role(*INVENTORY_EDIT_ROLES)),
+    edit_lock_token: str | None = Header(default=None, alias="X-Asset-Edit-Lock-Token"),
+    db: Session = Depends(get_db),
+):
+    service.delete_asset(db, asset_id, current_user, edit_lock_token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

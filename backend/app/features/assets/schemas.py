@@ -25,21 +25,24 @@ class CategoryResponse(BaseModel):
 
 
 class AssetCreate(BaseModel):
-    asset_tag: str
-    serial_number: str | None = None
+    asset_tag: str | None = Field(default=None, max_length=60)
+    serial_number: str
     name: str
     brand_model: str | None = None
+    motherboard: str | None = Field(default=None, max_length=150)
+    video_card: str | None = Field(default=None, max_length=150)
     specs: str | None = None
     mac_address: str | None = Field(default=None, max_length=50)
     operating_system: str | None = Field(default=None, max_length=150)
     processor: str | None = Field(default=None, max_length=150)
     ram: str | None = Field(default=None, max_length=50)
     storage: str | None = Field(default=None, max_length=100)
-    acquisition_date: date | None = None
+    acquisition_date: date
     acquisition_cost: Decimal | None = Field(default=None, ge=0)
+    last_audited_at: datetime | None = None
     assigned_department: str | None = Field(default=None, max_length=150)
     comments: str | None = None
-    category_id: int
+    category_id: int | None = None
     lab_room_id: int | None = None
     station_id: int | None = None
     status: AssetStatus = AssetStatus.AVAILABLE
@@ -51,6 +54,8 @@ class AssetUpdate(BaseModel):
     serial_number: str | None = None
     name: str | None = None
     brand_model: str | None = None
+    motherboard: str | None = Field(default=None, max_length=150)
+    video_card: str | None = Field(default=None, max_length=150)
     specs: str | None = None
     mac_address: str | None = Field(default=None, max_length=50)
     operating_system: str | None = Field(default=None, max_length=150)
@@ -59,6 +64,7 @@ class AssetUpdate(BaseModel):
     storage: str | None = Field(default=None, max_length=100)
     acquisition_date: date | None = None
     acquisition_cost: Decimal | None = Field(default=None, ge=0)
+    last_audited_at: datetime | None = None
     assigned_department: str | None = Field(default=None, max_length=150)
     comments: str | None = None
     category_id: int | None = None
@@ -70,10 +76,12 @@ class AssetUpdate(BaseModel):
 
 class AssetResponse(BaseModel):
     id: int
-    asset_tag: str
+    asset_tag: str | None
     serial_number: str | None
     name: str
     brand_model: str | None
+    motherboard: str | None
+    video_card: str | None
     specs: str | None
     mac_address: str | None
     operating_system: str | None
@@ -86,7 +94,7 @@ class AssetResponse(BaseModel):
     last_audited_at: datetime | None
     comments: str | None
     image_url: str | None
-    category_id: int
+    category_id: int | None
     lab_room_id: int | None
     station_id: int | None
     status: AssetStatus
@@ -108,7 +116,7 @@ class AssetEditRequestReview(BaseModel):
 class AssetEditRequestResponse(BaseModel):
     id: int
     asset_id: int
-    asset_tag: str
+    asset_tag: str | None
     asset_name: str
     requested_by_id: int
     requested_by_name: str

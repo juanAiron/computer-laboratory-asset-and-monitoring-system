@@ -81,11 +81,13 @@ SAMPLE_USERS = [
 ]
 
 DEFAULT_CATEGORIES = [
-    ("Desktop Computer", "Complete workstation tower / All-in-One PC"),
-    ("Monitor", "LCD/LED display monitors"),
-    ("Laptop", "Portable laptops for faculty and lab borrowing"),
-    ("Networking Equipment", "Routers, switches, access points, crimpers"),
-    ("Peripherals", "Webcams, headsets, drawing tablets, projectors"),
+    ("Computers", "Desktop computers, system units, and laptops"),
+    ("Monitors & Displays", "Monitors, screens, and display equipment"),
+    ("Peripherals", "Keyboards, mice, webcams, and docking stations"),
+    ("Networking", "Routers, switches, access points, and networking equipment"),
+    ("Audio/Visual", "Speakers, headsets, projectors, and microphones"),
+    ("Components & Parts", "RAM, SSDs, power supplies, and replacement parts"),
+    ("Cables & Adapters", "HDMI, Ethernet, power cords, and adapters"),
 ]
 
 

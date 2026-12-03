@@ -55,10 +55,12 @@ class Asset(Base, TimestampMixin):
     __tablename__ = "assets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    asset_tag: Mapped[str] = mapped_column(String(60), unique=True, index=True, nullable=False)
+    asset_tag: Mapped[str | None] = mapped_column(String(60), unique=True, index=True, nullable=True)
     serial_number: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     brand_model: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    motherboard: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    video_card: Mapped[str | None] = mapped_column(String(150), nullable=True)
     specs: Mapped[str | None] = mapped_column(Text, nullable=True)
     mac_address: Mapped[str | None] = mapped_column(String(50), nullable=True)
     operating_system: Mapped[str | None] = mapped_column(String(150), nullable=True)
@@ -72,7 +74,7 @@ class Asset(Base, TimestampMixin):
     comments: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), nullable=False)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id"), nullable=True)
     lab_room_id: Mapped[int | None] = mapped_column(ForeignKey("lab_rooms.id"), nullable=True)
     station_id: Mapped[int | None] = mapped_column(ForeignKey("lab_stations.id"), nullable=True)
 
@@ -101,3 +103,19 @@ class AssetEditRequest(Base, TimestampMixin):
     )
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AssetEditLock(Base):
+    __tablename__ = "asset_edit_locks"
+
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("assets.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

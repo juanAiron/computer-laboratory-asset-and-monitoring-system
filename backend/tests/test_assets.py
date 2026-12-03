@@ -44,6 +44,7 @@ def inventory_api():
         serial_number="SERIAL-001",
         name="Lab computer",
         brand_model="Example Model",
+        mac_address="00:11:22:33:44:55",
         category_id=category.id,
         status=AssetStatus.AVAILABLE,
         condition=AssetCondition.GOOD,
@@ -79,12 +80,41 @@ def test_department_head_and_tril_advisor_are_view_only(inventory_api):
         assert denied.status_code == 403
         denied_create = client.post(
             "/api/v1/assets",
-            json={"asset_tag": "PC-002", "name": "New item", "category_id": asset.category_id},
+            json={
+                "asset_tag": "PC-002",
+                "name": "New item",
+                "serial_number": "SERIAL-002",
+                "acquisition_date": "2025-08-16",
+                "category_id": asset.category_id,
+            },
         )
         assert denied_create.status_code == 403
 
     active_user["user"] = users[UserRole.STUDENT]
     assert client.get("/api/v1/assets").status_code == 403
+
+
+def test_categories_follow_the_standard_inventory_order(inventory_api):
+    client, active_user, users, _, _ = inventory_api
+    active_user["user"] = users[UserRole.SUPER_ADMIN]
+    expected_names = [
+        "Computers",
+        "Monitors & Displays",
+        "Peripherals",
+        "Networking",
+        "Audio/Visual",
+        "Components & Parts",
+        "Cables & Adapters",
+    ]
+
+    for name in expected_names[1:]:
+        response = client.post("/api/v1/assets/categories", json={"name": name})
+        assert response.status_code == 201
+
+    response = client.get("/api/v1/assets/categories")
+
+    assert response.status_code == 200
+    assert [category["name"] for category in response.json()] == expected_names
 
 
 def test_custodian_and_super_admin_can_create_update_and_archive_hardware(inventory_api):
@@ -93,9 +123,17 @@ def test_custodian_and_super_admin_can_create_update_and_archive_hardware(invent
         active_user["user"] = users[role]
         created = client.post(
             "/api/v1/assets",
-            json={"asset_tag": tag, "name": "Added computer", "category_id": category.id},
+            json={
+                "asset_tag": tag,
+                "name": "Added computer",
+                "serial_number": f"SERIAL-{tag[-3:]}",
+                "acquisition_date": "2025-08-16",
+                "category_id": category.id,
+                "last_audited_at": "2025-08-16T00:00:00Z",
+            },
         )
         assert created.status_code == 201
+        assert created.json()["last_audited_at"].startswith("2025-08-16T00:00:00")
         asset_id = created.json()["id"]
 
         updated = client.patch(
@@ -113,6 +151,32 @@ def test_custodian_and_super_admin_can_create_update_and_archive_hardware(invent
     assert [row["asset_tag"] for row in client.get("/api/v1/assets").json()] == ["PC-001"]
 
 
+def test_asset_can_be_permanently_deleted_without_linked_history(inventory_api):
+    client, active_user, users, asset, _ = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+
+    response = client.delete(f"/api/v1/assets/{asset.id}")
+
+    assert response.status_code == 204
+    assert client.get("/api/v1/assets").json() == []
+
+
+def test_asset_delete_is_blocked_when_edit_history_exists(inventory_api):
+    client, active_user, users, asset, _ = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+    request = client.post(
+        f"/api/v1/assets/{asset.id}/edit-requests",
+        json={"changes": {"comments": "New note"}, "reason": "Correcting the inventory record."},
+    )
+    assert request.status_code == 201
+
+    response = client.delete(f"/api/v1/assets/{asset.id}")
+
+    assert response.status_code == 409
+    assert "archive it instead" in response.json()["detail"]
+    assert len(client.get("/api/v1/assets").json()) == 1
+
+
 def test_super_admin_can_edit_hardware_directly(inventory_api):
     client, active_user, users, asset, _ = inventory_api
     active_user["user"] = users[UserRole.SUPER_ADMIN]
@@ -122,6 +186,55 @@ def test_super_admin_can_edit_hardware_directly(inventory_api):
     )
     assert updated.status_code == 200
     assert updated.json()["name"] == "Admin-edited computer"
+
+
+def test_asset_edit_lock_blocks_other_editors_and_guards_writes(inventory_api):
+    client, active_user, users, asset, _ = inventory_api
+    active_user["user"] = users[UserRole.SUPER_ADMIN]
+
+    acquired = client.post(f"/api/v1/assets/{asset.id}/edit-lock")
+    assert acquired.status_code == 200
+    lock = acquired.json()
+    assert lock["acquired"] is True
+    assert lock["lock_token"]
+
+    active_user["user"] = users[UserRole.CUSTODIAN]
+    busy = client.post(f"/api/v1/assets/{asset.id}/edit-lock")
+    assert busy.status_code == 200
+    assert busy.json()["acquired"] is False
+    assert busy.json()["locked_by_name"] == users[UserRole.SUPER_ADMIN].full_name
+    assert client.get(f"/api/v1/assets/{asset.id}/edit-lock").json()["locked"] is True
+    assert client.patch(
+        f"/api/v1/assets/{asset.id}",
+        json={"name": "Concurrent update"},
+    ).status_code == 409
+
+    active_user["user"] = users[UserRole.SUPER_ADMIN]
+    without_token = client.patch(
+        f"/api/v1/assets/{asset.id}",
+        json={"name": "Missing token update"},
+    )
+    assert without_token.status_code == 409
+
+    heartbeat = client.post(
+        f"/api/v1/assets/{asset.id}/edit-lock/heartbeat",
+        headers={"X-Asset-Edit-Lock-Token": lock["lock_token"]},
+    )
+    assert heartbeat.status_code == 200
+    updated = client.patch(
+        f"/api/v1/assets/{asset.id}",
+        json={"name": "Lock-protected update"},
+        headers={"X-Asset-Edit-Lock-Token": lock["lock_token"]},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["name"] == "Lock-protected update"
+
+    released = client.delete(
+        f"/api/v1/assets/{asset.id}/edit-lock",
+        headers={"X-Asset-Edit-Lock-Token": lock["lock_token"]},
+    )
+    assert released.status_code == 204
+    assert client.get(f"/api/v1/assets/{asset.id}/edit-lock").json() == {"locked": False}
 
 
 def test_custodian_can_edit_asset_tag(inventory_api):
@@ -142,7 +255,13 @@ def test_asset_tag_edit_rejects_duplicates(inventory_api):
     active_user["user"] = users[UserRole.CUSTODIAN]
     created = client.post(
         "/api/v1/assets",
-        json={"asset_tag": "PC-002", "name": "Second computer", "category_id": category.id},
+        json={
+            "asset_tag": "PC-002",
+            "name": "Second computer",
+            "serial_number": "SERIAL-002",
+            "acquisition_date": "2025-08-16",
+            "category_id": category.id,
+        },
     )
     assert created.status_code == 201
 
@@ -152,6 +271,93 @@ def test_asset_tag_edit_rejects_duplicates(inventory_api):
     )
 
     assert duplicate.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "detail"),
+    (
+        ("asset_tag", " pc-001 ", "Asset tag already exists"),
+        ("name", " lab COMPUTER ", "Asset name already exists in active inventory"),
+        ("serial_number", " serial-001 ", "Serial number already exists"),
+        ("mac_address", "00:11:22:33:44:55", "MAC address already exists in active inventory"),
+    ),
+)
+def test_asset_create_rejects_duplicate_active_identifiers(inventory_api, field, value, detail):
+    client, active_user, users, _, category = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+
+    response = client.post(
+        "/api/v1/assets",
+        json={
+            "asset_tag": "PC-002",
+            "name": "New computer",
+            "serial_number": "SERIAL-002",
+            "acquisition_date": "2025-08-16",
+            "mac_address": "00:11:22:33:44:66",
+            "category_id": category.id,
+            field: value,
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == detail
+
+
+def test_asset_create_allows_duplicate_identifiers_from_archived_assets(inventory_api):
+    client, active_user, users, asset, category = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+    archived = client.post(f"/api/v1/assets/{asset.id}/archive")
+    assert archived.status_code == 200
+
+    created = client.post(
+        "/api/v1/assets",
+        json={
+            "asset_tag": "PC-002",
+            "name": asset.name,
+            "serial_number": "SERIAL-002",
+            "acquisition_date": "2025-08-16",
+            "mac_address": asset.mac_address,
+            "category_id": category.id,
+        },
+    )
+
+    assert created.status_code == 201
+
+
+def test_asset_create_needs_only_name_serial_number_and_acquisition_date(inventory_api):
+    client, active_user, users, _, _ = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+
+    created = client.post(
+        "/api/v1/assets",
+        json={
+            "name": "Newly purchased computer",
+            "serial_number": "SERIAL-NEW",
+            "acquisition_date": "2025-08-16",
+        },
+    )
+
+    assert created.status_code == 201
+    assert created.json()["asset_tag"] is None
+    assert created.json()["category_id"] is None
+    assert created.json()["serial_number"] == "SERIAL-NEW"
+    assert created.json()["acquisition_date"] == "2025-08-16"
+
+
+@pytest.mark.parametrize("missing_field", ("name", "serial_number", "acquisition_date"))
+def test_asset_create_requires_name_serial_number_and_acquisition_date(inventory_api, missing_field):
+    client, active_user, users, _, _ = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+    payload = {
+        "name": "New computer",
+        "serial_number": "SERIAL-NEW",
+        "acquisition_date": "2025-08-16",
+    }
+    payload.pop(missing_field)
+
+    response = client.post("/api/v1/assets", json=payload)
+
+    assert response.status_code == 422
 
 
 def test_admin_can_update_hardware_register_fields(inventory_api):
@@ -164,6 +370,8 @@ def test_admin_can_update_hardware_register_fields(inventory_api):
             "mac_address": "00:11:22:33:44:55",
             "operating_system": "Windows 11",
             "processor": "Intel Core i5",
+            "motherboard": "Example B760 board",
+            "video_card": "Example RTX 4060",
             "ram": "16 GB",
             "storage": "512 GB SSD",
             "acquisition_date": "2025-08-15",
@@ -179,6 +387,8 @@ def test_admin_can_update_hardware_register_fields(inventory_api):
     assert updated.json()["mac_address"] == "00:11:22:33:44:55"
     assert updated.json()["operating_system"] == "Windows 11"
     assert updated.json()["processor"] == "Intel Core i5"
+    assert updated.json()["motherboard"] == "Example B760 board"
+    assert updated.json()["video_card"] == "Example RTX 4060"
     assert updated.json()["ram"] == "16 GB"
     assert updated.json()["storage"] == "512 GB SSD"
     assert updated.json()["acquisition_date"] == "2025-08-15"

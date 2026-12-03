@@ -4,7 +4,11 @@ from sqlalchemy.orm import Session
 from app.core.permissions import get_current_user, require_role
 from app.db.session import get_db
 from app.features.labs import service
+from app.features.labs.models import LabReservationStatus
 from app.features.labs.schemas import (
+    LabReservationCreate,
+    LabReservationResponse,
+    LabReservationReview,
     LabRoomCreate,
     LabRoomDetailResponse,
     LabRoomResponse,
@@ -22,6 +26,56 @@ def list_labs(
     db: Session = Depends(get_db),
 ):
     return service.list_labs(db)
+
+
+@router.get("/reservations/my", response_model=list[LabReservationResponse])
+def list_my_reservations(
+    current_user: User = Depends(require_role(UserRole.INSTRUCTOR, UserRole.STUDENT)),
+    db: Session = Depends(get_db),
+):
+    return service.list_my_lab_reservations(db, current_user.id)
+
+
+@router.post("/reservations", response_model=LabReservationResponse, status_code=201)
+def create_lab_reservation(
+    payload: LabReservationCreate,
+    current_user: User = Depends(require_role(UserRole.INSTRUCTOR, UserRole.STUDENT)),
+    db: Session = Depends(get_db),
+):
+    return service.create_lab_reservation(db, payload, current_user)
+
+
+@router.post("/reservations/{reservation_id}/cancel", response_model=LabReservationResponse)
+def cancel_lab_reservation(
+    reservation_id: int,
+    current_user: User = Depends(require_role(UserRole.INSTRUCTOR, UserRole.STUDENT)),
+    db: Session = Depends(get_db),
+):
+    return service.cancel_lab_reservation(db, reservation_id, current_user)
+
+
+@router.get("/reservations/requests", response_model=list[LabReservationResponse])
+def list_lab_reservation_requests(
+    status_filter: LabReservationStatus | None = None,
+    _: User = Depends(
+        require_role(UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD, UserRole.CUSTODIAN)
+    ),
+    db: Session = Depends(get_db),
+):
+    return service.list_lab_reservation_requests(db, status_filter)
+
+
+@router.post(
+    "/reservations/{reservation_id}/review",
+    response_model=LabReservationResponse,
+)
+def review_lab_reservation(
+    reservation_id: int,
+    payload: LabReservationReview,
+    current_user: User = Depends(require_role(UserRole.TRIL_ADMIN, UserRole.CUSTODIAN)),
+    db: Session = Depends(get_db),
+):
+    return service.review_lab_reservation(db, reservation_id, payload, current_user)
 
 
 @router.post("", response_model=LabRoomResponse, status_code=201)

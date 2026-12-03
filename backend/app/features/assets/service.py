@@ -1,13 +1,17 @@
+import logging
+import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.features.assets.models import (
     Asset,
+    AssetEditLock,
     AssetEditRequest,
     AssetEditRequestStatus,
     AssetStatus,
@@ -19,16 +23,39 @@ from app.features.assets.schemas import (
     AssetUpdate,
     CategoryCreate,
 )
+from app.features.borrow.models import Borrow
+from app.features.counts.models import CountItem
+from app.features.repairs.models import RepairTicket
 from app.features.users.models import User
 from app.shared.audit import AuditLog
 
+logger = logging.getLogger(__name__)
 UPLOAD_DIR = Path("uploads/assets")
 ALLOWED_IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+ASSET_EDIT_LOCK_TTL = timedelta(seconds=90)
+DELETE_HISTORY_CONFLICT_DETAIL = (
+    "This asset has linked history and cannot be permanently deleted. "
+    "Return it if currently borrowed, then archive it instead."
+)
+CATEGORY_ORDER = (
+    "Computers",
+    "Monitors & Displays",
+    "Peripherals",
+    "Networking",
+    "Audio/Visual",
+    "Components & Parts",
+    "Cables & Adapters",
+)
 
 
 def list_categories(db: Session) -> list[Category]:
-    return list(db.scalars(select(Category).order_by(Category.name.asc())).all())
+    category_order = case(
+        {name: index for index, name in enumerate(CATEGORY_ORDER)},
+        value=Category.name,
+        else_=len(CATEGORY_ORDER),
+    )
+    return list(db.scalars(select(Category).order_by(category_order, Category.name.asc())).all())
 
 
 def create_category(db: Session, payload: CategoryCreate) -> Category:
@@ -64,6 +91,8 @@ def list_assets(
                 Asset.serial_number.ilike(pattern),
                 Asset.name.ilike(pattern),
                 Asset.brand_model.ilike(pattern),
+                Asset.motherboard.ilike(pattern),
+                Asset.video_card.ilike(pattern),
             )
         )
     return list(db.scalars(stmt).all())
@@ -78,30 +107,187 @@ def get_asset_by_tag(db: Session, tag: str) -> Asset:
     return asset
 
 
+def get_asset_edit_lock(db: Session, asset_id: int) -> dict:
+    asset = db.get(Asset, asset_id)
+    if not asset or asset.deactivated_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+
+    lock = db.get(AssetEditLock, asset_id)
+    if not lock or not _is_asset_edit_lock_active(lock):
+        return {"locked": False}
+    return _asset_edit_lock_owner(db, lock)
+
+
+def acquire_asset_edit_lock(db: Session, asset_id: int, actor: User) -> dict:
+    asset = db.get(Asset, asset_id)
+    if not asset or asset.deactivated_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+
+    now = datetime.now(UTC)
+    lock = db.scalar(
+        select(AssetEditLock)
+        .where(AssetEditLock.asset_id == asset_id)
+        .with_for_update()
+    )
+    if lock and _is_asset_edit_lock_active(lock, now):
+        return {"acquired": False, **_asset_edit_lock_owner(db, lock)}
+
+    token = secrets.token_urlsafe(32)
+    expires_at = now + ASSET_EDIT_LOCK_TTL
+    if lock:
+        lock.user_id = actor.id
+        lock.token = token
+        lock.expires_at = expires_at
+    else:
+        lock = AssetEditLock(
+            asset_id=asset_id,
+            user_id=actor.id,
+            token=token,
+            expires_at=expires_at,
+        )
+        db.add(lock)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        competing_lock = db.get(AssetEditLock, asset_id)
+        if competing_lock and _is_asset_edit_lock_active(competing_lock):
+            return {"acquired": False, **_asset_edit_lock_owner(db, competing_lock)}
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Could not acquire the edit lock. Please try again.",
+        )
+
+    return {
+        "acquired": True,
+        "locked": True,
+        "locked_by_user_id": actor.id,
+        "locked_by_name": actor.full_name,
+        "lock_token": token,
+        "expires_at": expires_at,
+    }
+
+
+def renew_asset_edit_lock(db: Session, asset_id: int, actor: User, token: str | None) -> dict:
+    lock = _require_asset_edit_lock(db, asset_id, actor, token)
+    lock.expires_at = datetime.now(UTC) + ASSET_EDIT_LOCK_TTL
+    db.commit()
+    return {"expires_at": lock.expires_at}
+
+
+def release_asset_edit_lock(db: Session, asset_id: int, actor: User, token: str | None) -> None:
+    lock = db.get(AssetEditLock, asset_id)
+    if lock and token and lock.user_id == actor.id and secrets.compare_digest(lock.token, token):
+        db.delete(lock)
+        db.commit()
+
+
+def _is_asset_edit_lock_active(lock: AssetEditLock, now: datetime | None = None) -> bool:
+    expires_at = lock.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return expires_at > (now or datetime.now(UTC))
+
+
+def _asset_edit_lock_owner(db: Session, lock: AssetEditLock) -> dict:
+    owner = db.get(User, lock.user_id)
+    return {
+        "locked": True,
+        "locked_by_user_id": lock.user_id,
+        "locked_by_name": owner.full_name if owner else "Another user",
+        "expires_at": lock.expires_at,
+    }
+
+
+def _require_asset_edit_lock(
+    db: Session,
+    asset_id: int,
+    actor: User,
+    token: str | None,
+) -> AssetEditLock:
+    lock = db.get(AssetEditLock, asset_id)
+    if not lock or not _is_asset_edit_lock_active(lock):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Your edit lock has expired. Refresh the inventory item to edit it again.",
+        )
+    if lock.user_id != actor.id or not token or not secrets.compare_digest(lock.token, token):
+        owner = _asset_edit_lock_owner(db, lock)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{owner['locked_by_name']} is currently editing this item.",
+        )
+    return lock
+
+
+def _assert_asset_edit_lock(
+    db: Session,
+    asset_id: int,
+    actor: User,
+    token: str | None,
+) -> None:
+    lock = db.get(AssetEditLock, asset_id)
+    if not lock:
+        if token:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Your edit lock has expired. Refresh the inventory item to edit it again.",
+            )
+        return
+    if not _is_asset_edit_lock_active(lock):
+        if token:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Your edit lock has expired. Refresh the inventory item to edit it again.",
+            )
+        return
+    if lock.user_id != actor.id or not token or not secrets.compare_digest(lock.token, token):
+        owner = _asset_edit_lock_owner(db, lock)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{owner['locked_by_name']} is currently editing this item. Please wait until they finish.",
+        )
+    lock.expires_at = datetime.now(UTC) + ASSET_EDIT_LOCK_TTL
+
+
 def create_asset(db: Session, payload: AssetCreate, actor: User) -> Asset:
-    tag = payload.asset_tag.strip().upper()
-    if db.scalar(select(Asset).where(Asset.asset_tag == tag)):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Asset tag already exists")
+    tag = payload.asset_tag.strip().upper() if payload.asset_tag and payload.asset_tag.strip() else None
+    name = payload.name.strip()
+    serial_number = (payload.serial_number.strip() or None) if payload.serial_number else None
+    mac_address = (payload.mac_address.strip() or None) if payload.mac_address else None
+    if not name or not serial_number or not payload.acquisition_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Asset name, serial number, and acquisition date are required",
+        )
+    for field, value, label, active_only in (
+        ("asset_tag", tag, "Asset tag", False),
+        ("name", name, "Asset name", True),
+        ("serial_number", serial_number, "Serial number", False),
+        ("mac_address", mac_address, "MAC address", True),
+    ):
+        _ensure_identifier_is_unique(db, field, value, label, active_only=active_only)
 
-    if payload.serial_number and db.scalar(select(Asset).where(Asset.serial_number == payload.serial_number.strip())):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Serial number already registered")
-
-    if not db.get(Category, payload.category_id):
+    if payload.category_id is not None and not db.get(Category, payload.category_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
     asset = Asset(
         asset_tag=tag,
-        serial_number=payload.serial_number.strip() if payload.serial_number else None,
-        name=payload.name.strip(),
+        serial_number=serial_number,
+        name=name,
         brand_model=payload.brand_model.strip() if payload.brand_model else None,
+        motherboard=payload.motherboard.strip() if payload.motherboard else None,
+        video_card=payload.video_card.strip() if payload.video_card else None,
         specs=payload.specs,
-        mac_address=payload.mac_address.strip() if payload.mac_address else None,
+        mac_address=mac_address,
         operating_system=payload.operating_system.strip() if payload.operating_system else None,
         processor=payload.processor.strip() if payload.processor else None,
         ram=payload.ram.strip() if payload.ram else None,
         storage=payload.storage.strip() if payload.storage else None,
         acquisition_date=payload.acquisition_date,
         acquisition_cost=payload.acquisition_cost,
+        last_audited_at=payload.last_audited_at,
         assigned_department=payload.assigned_department.strip() if payload.assigned_department else None,
         comments=payload.comments.strip() if payload.comments else None,
         category_id=payload.category_id,
@@ -119,7 +305,7 @@ def create_asset(db: Session, payload: AssetCreate, actor: User) -> Asset:
             action="ASSET_CREATED",
             entity_type="asset",
             entity_id=asset.id,
-            details=f"Registered asset {asset.asset_tag} ({asset.name})",
+            details=f"Registered asset {asset.asset_tag or 'without a tag'} ({asset.name})",
         )
     )
     db.commit()
@@ -127,11 +313,18 @@ def create_asset(db: Session, payload: AssetCreate, actor: User) -> Asset:
     return asset
 
 
-def update_asset(db: Session, asset_id: int, payload: AssetUpdate, actor: User) -> Asset:
+def update_asset(
+    db: Session,
+    asset_id: int,
+    payload: AssetUpdate,
+    actor: User,
+    edit_lock_token: str | None = None,
+) -> Asset:
     asset = db.get(Asset, asset_id)
     if not asset or asset.deactivated_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
 
+    _assert_asset_edit_lock(db, asset_id, actor, edit_lock_token)
     _apply_asset_update(db, asset, payload, actor)
     db.commit()
     db.refresh(asset)
@@ -141,28 +334,23 @@ def update_asset(db: Session, asset_id: int, payload: AssetUpdate, actor: User) 
 def _apply_asset_update(db: Session, asset: Asset, payload: AssetUpdate, actor: User) -> None:
     update_data = payload.model_dump(exclude_unset=True)
     if "asset_tag" in update_data:
-        if update_data["asset_tag"] is None or not update_data["asset_tag"].strip():
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Asset tag cannot be empty")
-        asset_tag = update_data["asset_tag"].strip().upper()
-        duplicate = db.scalar(
-            select(Asset).where(
-                func.upper(Asset.asset_tag) == asset_tag,
-                Asset.id != asset.id,
-            )
-        )
-        if duplicate:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Asset tag already exists")
+        asset_tag = update_data["asset_tag"]
+        if asset_tag is not None:
+            asset_tag = asset_tag.strip().upper() or None
+        _ensure_identifier_is_unique(db, "asset_tag", asset_tag, "Asset tag", asset.id, active_only=False)
         update_data["asset_tag"] = asset_tag
 
     if "name" in update_data:
         if update_data["name"] is None or not update_data["name"].strip():
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Asset name cannot be empty")
         update_data["name"] = update_data["name"].strip()
-    if "category_id" in update_data:
-        if update_data["category_id"] is None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Category is required")
-        if not db.get(Category, update_data["category_id"]):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
+        _ensure_identifier_is_unique(db, "name", update_data["name"], "Asset name", asset.id)
+    if (
+        "category_id" in update_data
+        and update_data["category_id"] is not None
+        and not db.get(Category, update_data["category_id"])
+    ):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
     for required_enum in ("status", "condition"):
         if required_enum in update_data and update_data[required_enum] is None:
             raise HTTPException(
@@ -170,21 +358,26 @@ def _apply_asset_update(db: Session, asset: Asset, payload: AssetUpdate, actor: 
                 detail=f"Asset {required_enum} is required",
             )
 
-    if update_data.get("serial_number"):
-        update_data["serial_number"] = update_data["serial_number"].strip()
-        duplicate = db.scalar(
-            select(Asset).where(
-                Asset.serial_number == update_data["serial_number"],
-                Asset.id != asset.id,
+    for field, label, active_only in (
+        ("serial_number", "Serial number", False),
+        ("mac_address", "MAC address", True),
+    ):
+        if field in update_data:
+            value = update_data[field]
+            update_data[field] = value.strip() or None if value else None
+            _ensure_identifier_is_unique(
+                db,
+                field,
+                update_data[field],
+                label,
+                asset.id,
+                active_only=active_only,
             )
-        )
-        if duplicate:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Serial number already registered")
-    elif "serial_number" in update_data:
-        update_data["serial_number"] = None
 
     for field in (
         "brand_model",
+        "motherboard",
+        "video_card",
         "mac_address",
         "operating_system",
         "processor",
@@ -207,9 +400,34 @@ def _apply_asset_update(db: Session, asset: Asset, payload: AssetUpdate, actor: 
             action="ASSET_UPDATED",
             entity_type="asset",
             entity_id=asset.id,
-            details=f"Updated asset {asset.asset_tag}",
+            details=f"Updated asset {asset.asset_tag or asset.name}",
         )
     )
+
+
+def _ensure_identifier_is_unique(
+    db: Session,
+    field: str,
+    value: str | None,
+    label: str,
+    exclude_asset_id: int | None = None,
+    *,
+    active_only: bool = True,
+) -> None:
+    if not value:
+        return
+
+    column = getattr(Asset, field)
+    stmt = select(Asset.id).where(func.lower(func.trim(column)) == value.strip().lower())
+    if active_only:
+        stmt = stmt.where(Asset.deactivated_at.is_(None))
+    if exclude_asset_id is not None:
+        stmt = stmt.where(Asset.id != exclude_asset_id)
+    if db.scalar(stmt) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{label} already exists{' in active inventory' if active_only else ''}",
+        )
 
 
 def create_asset_edit_request(
@@ -243,7 +461,7 @@ def create_asset_edit_request(
             action="ASSET_EDIT_REQUESTED",
             entity_type="asset",
             entity_id=asset.id,
-            details=f"Requested changes to asset {asset.asset_tag}",
+            details=f"Requested changes to asset {asset.asset_tag or asset.name}",
         )
     )
     db.commit()
@@ -280,6 +498,7 @@ def approve_asset_edit_request(
     if not asset or asset.deactivated_at is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The requested asset is no longer active")
 
+    _assert_asset_edit_lock(db, asset.id, actor, None)
     changes = AssetUpdate.model_validate(edit_request.proposed_changes)
     _apply_asset_update(db, asset, changes, actor)
     _finish_edit_request(edit_request, actor, AssetEditRequestStatus.APPROVED, note)
@@ -289,7 +508,7 @@ def approve_asset_edit_request(
             action="ASSET_EDIT_REQUEST_APPROVED",
             entity_type="asset",
             entity_id=asset.id,
-            details=f"Approved changes to asset {asset.asset_tag}",
+            details=f"Approved changes to asset {asset.asset_tag or asset.name}",
         )
     )
     db.commit()
@@ -315,7 +534,7 @@ def reject_asset_edit_request(
             action="ASSET_EDIT_REQUEST_REJECTED",
             entity_type="asset",
             entity_id=asset.id,
-            details=f"Rejected changes to asset {asset.asset_tag}",
+            details=f"Rejected changes to asset {asset.asset_tag or asset.name}",
         )
     )
     db.commit()
@@ -373,11 +592,18 @@ def _asset_edit_request_response(
     return asset
 
 
-async def upload_asset_image(db: Session, asset_id: int, file: UploadFile, actor: User) -> Asset:
+async def upload_asset_image(
+    db: Session,
+    asset_id: int,
+    file: UploadFile,
+    actor: User,
+    edit_lock_token: str | None = None,
+) -> Asset:
     asset = db.get(Asset, asset_id)
     if not asset or asset.deactivated_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
 
+    _assert_asset_edit_lock(db, asset_id, actor, edit_lock_token)
     if file.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -400,7 +626,8 @@ async def upload_asset_image(db: Session, asset_id: int, file: UploadFile, actor
             old_path.unlink()
 
     ext = ALLOWED_IMAGE_TYPES[file.content_type]
-    filename = f"{asset.asset_tag.lower()}_{uuid.uuid4().hex[:8]}{ext}"
+    tag_for_filename = (asset.asset_tag or f"asset_{asset.id}").lower()
+    filename = f"{tag_for_filename}_{uuid.uuid4().hex[:8]}{ext}"
     file_path = UPLOAD_DIR / filename
     file_path.write_bytes(content)
 
@@ -411,7 +638,7 @@ async def upload_asset_image(db: Session, asset_id: int, file: UploadFile, actor
             action="ASSET_IMAGE_UPLOADED",
             entity_type="asset",
             entity_id=asset.id,
-            details=f"Uploaded photo for {asset.asset_tag}",
+            details=f"Uploaded photo for {asset.asset_tag or asset.name}",
         )
     )
     db.commit()
@@ -419,11 +646,17 @@ async def upload_asset_image(db: Session, asset_id: int, file: UploadFile, actor
     return asset
 
 
-def archive_asset(db: Session, asset_id: int, actor: User) -> Asset:
+def archive_asset(
+    db: Session,
+    asset_id: int,
+    actor: User,
+    edit_lock_token: str | None = None,
+) -> Asset:
     asset = db.get(Asset, asset_id)
     if not asset or asset.deactivated_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
 
+    _assert_asset_edit_lock(db, asset_id, actor, edit_lock_token)
     if asset.status == AssetStatus.BORROWED:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot archive a borrowed asset")
 
@@ -436,9 +669,70 @@ def archive_asset(db: Session, asset_id: int, actor: User) -> Asset:
             action="ASSET_ARCHIVED",
             entity_type="asset",
             entity_id=asset.id,
-            details=f"Archived asset {asset.asset_tag}",
+            details=f"Archived asset {asset.asset_tag or asset.name}",
         )
     )
+    lock = db.get(AssetEditLock, asset_id)
+    if lock:
+        db.delete(lock)
     db.commit()
     db.refresh(asset)
     return asset
+
+
+def delete_asset(
+    db: Session,
+    asset_id: int,
+    actor: User,
+    edit_lock_token: str | None = None,
+) -> None:
+    asset = db.get(Asset, asset_id)
+    if not asset:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+
+    _assert_asset_edit_lock(db, asset_id, actor, edit_lock_token)
+    related_history = (
+        select(Borrow.id).where(Borrow.asset_id == asset.id).limit(1),
+        select(CountItem.id).where(CountItem.asset_id == asset.id).limit(1),
+        select(RepairTicket.id).where(RepairTicket.asset_id == asset.id).limit(1),
+        select(AssetEditRequest.id).where(AssetEditRequest.asset_id == asset.id).limit(1),
+    )
+    if any(db.scalar(query) is not None for query in related_history):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=DELETE_HISTORY_CONFLICT_DETAIL,
+        )
+
+    image_path = None
+    if asset.image_url:
+        candidate_path = Path(asset.image_url.lstrip("/"))
+        if candidate_path.parent == UPLOAD_DIR:
+            image_path = candidate_path
+
+    db.add(
+        AuditLog(
+            actor_id=actor.id,
+            action="ASSET_DELETED",
+            entity_type="asset",
+            entity_id=asset.id,
+            details=f"Permanently deleted asset {asset.asset_tag or asset.name}",
+        )
+    )
+    lock = db.get(AssetEditLock, asset_id)
+    if lock:
+        db.delete(lock)
+    db.delete(asset)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=DELETE_HISTORY_CONFLICT_DETAIL,
+        ) from error
+
+    if image_path is not None:
+        try:
+            image_path.unlink(missing_ok=True)
+        except OSError:
+            logger.exception("Could not remove image file for deleted asset %s", asset_id)
