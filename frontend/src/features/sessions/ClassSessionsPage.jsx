@@ -879,8 +879,8 @@ export function ClassSessionsPage() {
 
   return (
     <div>
-      <div className="sticky top-0 z-30 -mx-4 px-4 py-2 md:-mx-8 md:px-8">
-        <div className="mx-auto w-fit max-w-full rounded-xl bg-white px-3 py-2">
+      <div className="sticky top-0 z-30 -mx-4 bg-page-background px-4 py-2 md:-mx-8 md:px-8">
+        <div className="mx-auto w-full max-w-7xl px-3 py-2">
           {isSuperAdmin && (
             <div className="mb-2 flex justify-end">
               <button
@@ -975,16 +975,25 @@ export function ClassSessionsPage() {
           )}
           <section
             aria-label={t("Filter classrooms by floor")}
-            className="mb-2 flex max-w-full overflow-x-auto pb-1"
+            className="mb-2 flex max-w-full overflow-x-auto border-b border-palm-leaf/25"
           >
-            <div className="mx-auto flex w-max flex-nowrap gap-1 rounded-lg border border-palm-leaf/30 bg-white p-1">
+            <div
+              role="tablist"
+              aria-label={t("Floors")}
+              className="mx-auto flex w-max flex-nowrap justify-center gap-2"
+            >
               {floorCategories.map((floor) => (
                 <button
                   key={floor.id}
                   type="button"
-                  aria-pressed={selectedFloor === floor.id}
+                  role="tab"
+                  aria-selected={selectedFloor === floor.id}
                   onClick={() => handleSelectFloor(floor.id)}
-                  className="floor-filter-toggle"
+                  className={`border-b-2 px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-hunter-green focus-visible:outline-offset-2 ${
+                    selectedFloor === floor.id
+                      ? "border-hunter-green text-evergreen"
+                      : "border-transparent text-hunter-green"
+                  }`}
                 >
                   {t(floor.label)}
                 </button>

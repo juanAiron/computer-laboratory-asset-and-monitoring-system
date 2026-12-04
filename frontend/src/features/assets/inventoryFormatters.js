@@ -13,6 +13,21 @@ export const INVENTORY_CONDITION_OPTIONS = [
   { value: 'for_warranty', label: 'For Warranty' },
 ]
 
+const INVENTORY_CATEGORY_EXAMPLES = {
+  Computers: 'Desktop Computer, System Unit, Laptop',
+  'Monitors & Displays': 'Monitors, Display Screens',
+  Peripherals: 'Keyboard, Mouse, Webcams, Docking Stations',
+  Networking: 'Routers, Switches, Access Points',
+  'Audio/Visual': 'Speakers, Headsets, Projectors, Microphones',
+  'Components & Parts': 'RAM, SSDs, Power Supplies, Replacement Parts',
+  'Cables & Adapters': 'HDMI, Ethernet, Power Cords',
+}
+
+export function formatInventoryCategoryOption(category) {
+  const examples = INVENTORY_CATEGORY_EXAMPLES[category.name]
+  return examples ? `${category.name} (e.g., ${examples})` : category.name
+}
+
 export function getInventoryStatus(status) {
   if (status === 'in_use' || status === 'borrowed' || status === 'assigned' || status === 'deployed') return 'deployed'
   if (status === 'under_repair' || status === 'retired' || status === 'unavailable') return 'unavailable'
@@ -53,6 +68,10 @@ export function formatLabRoomName(lab) {
   const roomCode = lab.code.match(/^D[0-9]{3}/i)?.[0] || lab.code
   const roomName = lab.name?.trim()
   return roomName && roomName.toLowerCase() !== roomCode.toLowerCase()
-    ? `${roomCode} - ${roomName}`
+    ? `${roomCode} (${roomName})`
     : lab.code
+}
+
+export function formatLabDeploymentName(lab) {
+  return formatLabRoomName(lab)
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
+import { InventorySelect } from './InventorySelect'
 
 const EMPTY_FORM = {
   product_name: '',
@@ -90,7 +91,8 @@ export function SoftwareAssetFormModal({
   }
 
   const inputClass =
-    'mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen'
+    'mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-normal text-evergreen'
+  const selectClass = inputClass.replace('mt-1 ', '')
   const labelClass = 'block text-xs font-semibold text-evergreen'
 
   return (
@@ -160,11 +162,17 @@ export function SoftwareAssetFormModal({
           </label>
           <label className={labelClass}>
             Status
-            <select name="status" value={form.status} onChange={change} className={inputClass}>
+            <InventorySelect
+              name="status"
+              value={form.status}
+              onChange={change}
+              className={selectClass}
+              wrapperClassName="mt-1"
+            >
               {['active', 'trial', 'renewal_due', 'expired', 'cancelled'].map((value) => (
                 <option key={value} value={value}>{value.replaceAll('_', ' ')}</option>
               ))}
-            </select>
+            </InventorySelect>
           </label>
           <label className={`${labelClass} sm:col-span-2`}>
             Notes

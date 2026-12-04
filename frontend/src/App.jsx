@@ -8,6 +8,9 @@ import { ProfilePage } from './features/profile/ProfilePage'
 import { ClassSessionsPage } from './features/sessions/ClassSessionsPage'
 import { InstructorProfilePage } from './features/instructors/InstructorProfilePage'
 import { AssetsListPage } from './features/assets/AssetsListPage'
+import { BorrowManagePage } from './features/borrow/BorrowManagePage'
+import { MyBorrowsPage } from './features/borrow/MyBorrowsPage'
+import { StudentReservePage } from './features/borrow/StudentReservePage'
 import { ROLES } from './utils/roles'
 
 export default function App() {
@@ -33,6 +36,34 @@ export default function App() {
               }
             >
               <Route path="/assets" element={<AssetsListPage />} />
+            </Route>
+            <Route
+              element={
+                <ProtectedRoute
+                  allowedRoles={[
+                    ROLES.SUPER_ADMIN,
+                    ROLES.TRIL_ADMIN,
+                    ROLES.DEPT_HEAD,
+                    ROLES.CUSTODIAN,
+                  ]}
+                />
+              }
+            >
+              <Route path="/loans" element={<BorrowManagePage />} />
+            </Route>
+            <Route
+              element={
+                <ProtectedRoute
+                  allowedRoles={[ROLES.STUDENT, ROLES.INSTRUCTOR]}
+                />
+              }
+            >
+              <Route path="/my-loans" element={<MyBorrowsPage />} />
+            </Route>
+            <Route
+              element={<ProtectedRoute allowedRoles={[ROLES.STUDENT]} />}
+            >
+              <Route path="/reserve" element={<StudentReservePage />} />
             </Route>
             <Route path="/users" element={<UsersManagePage />} />
             <Route path="/profile" element={<ProfilePage />} />

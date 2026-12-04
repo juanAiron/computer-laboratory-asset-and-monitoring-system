@@ -1,36 +1,55 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Boxes,
-  Check,
-  ChevronDown,
-  MonitorCheck,
-  PackageCheck,
+  Archive,
+  Cable,
+  CheckCircle2,
+  Cpu,
+  Headphones,
+  ImagePlus,
+  Keyboard,
+  Laptop,
+  Monitor,
+  Network,
+  Package,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
-  Wrench,
   X,
 } from 'lucide-react'
 import api from '../../api/client'
 import { useAuth } from '../../hooks/useAuth'
 import { ROLES } from '../../utils/roles'
 import { AssetFormModal } from './AssetFormModal'
+import { ConfirmationModal } from './ConfirmationModal'
+import { InventorySelect, InventoryStatusSelect } from './InventorySelect'
+import {
+  isSupportedAssetImage,
+  MAX_ASSET_IMAGE_BYTES,
+  uploadAssetImage,
+} from './assetImageUpload'
 import { InventorySummaryCards } from './InventorySummaryCards'
 import {
   formatAcquisitionCost,
+  formatLabDeploymentName,
   formatLabRoomName,
+  formatInventoryCategoryOption,
   formatInventoryDate,
   getInventoryCondition,
   getInventoryStatus,
   getStoredAssetStatus,
   INVENTORY_CONDITION_OPTIONS,
-  INVENTORY_STATUS_OPTIONS,
 } from './inventoryFormatters'
 import { SoftwareAssetsTab } from './SoftwareAssetsTab'
 import { InventoryAuditTab } from '../counts/InventoryAuditTab'
 
 function getErrorMessage(error, fallback) {
   return error.response?.data?.detail || fallback
+}
+
+function isAssetEditLockConflict(error) {
+  return error.response?.status === 409
+    && /currently editing this item|edit lock/i.test(error.response?.data?.detail || '')
 }
 
 function displayStatus(value) {
@@ -43,11 +62,10 @@ function displayCondition(value) {
     || condition.replaceAll('_', ' ')
 }
 
-function conditionBadgeClass(value) {
-  const condition = getInventoryCondition(value)
-  if (condition === 'working') return 'bg-lime-cream text-evergreen'
-  if (condition === 'defective' || condition === 'for_condemn') return 'bg-red-100 text-red-900'
-  return 'bg-cornsilk text-hunter-green'
+function matchesDateRange(value, from, to) {
+  if (!from && !to) return true
+  const date = value?.slice(0, 10)
+  return Boolean(date) && (!from || date >= from) && (!to || date <= to)
 }
 
 function displayField(field, value) {
@@ -78,13 +96,15 @@ function createAssetDraft(asset) {
     name: asset.name || '',
     serial_number: asset.serial_number || '',
     brand_model: asset.brand_model || '',
+    motherboard: asset.motherboard || '',
+    video_card: asset.video_card || '',
     mac_address: asset.mac_address || '',
     operating_system: asset.operating_system || '',
     processor: asset.processor || '',
     ram: asset.ram || '',
     storage: asset.storage || '',
     acquisition_date: asset.acquisition_date || '',
-    acquisition_cost: asset.acquisition_cost == null ? '' : String(asset.acquisition_cost),
+    last_audited_at: asset.last_audited_at?.slice(0, 10) || '',
     assigned_department: asset.assigned_department || '',
     comments: asset.comments || '',
     category_id: asset.category_id == null ? '' : String(asset.category_id),
@@ -107,20 +127,21 @@ const INLINE_EDIT_SECTIONS = [
     title: 'Basic Information',
     fields: [
       ['Asset name', 'name', 'text'],
-      ['Serial number', 'serial_number', 'text'],
-      ['Tag number', 'asset_tag', 'text'],
+      ['Serial Number', 'serial_number', 'text'],
+      ['Tag Number', 'asset_tag', 'text'],
       ['Category', 'category_id', 'select'],
-      ['COST', 'acquisition_cost', 'number'],
       ['Acquisition Date', 'acquisition_date', 'date'],
     ],
   },
   {
     title: 'Specifications',
     fields: [
-      ['Brand / model', 'brand_model', 'text'],
-      ['MAC address', 'mac_address', 'text'],
-      ['Operating system', 'operating_system', 'text'],
+      ['Brand / Model', 'brand_model', 'text'],
+      ['MAC Address', 'mac_address', 'text'],
+      ['Operating System', 'operating_system', 'text'],
       ['Processor', 'processor', 'text'],
+      ['Motherboard', 'motherboard', 'text'],
+      ['Video Card', 'video_card', 'text'],
       ['RAM', 'ram', 'text'],
       ['Storage', 'storage', 'text'],
     ],
@@ -130,13 +151,24 @@ const INLINE_EDIT_SECTIONS = [
     fields: [
       ['Status', 'status', 'select'],
       ['Condition', 'condition', 'select'],
-      ['Assigned department', 'assigned_department', 'text'],
-      ['Lab deployment', 'lab_room_id', 'select'],
-      ['Last physical check', 'last_audited_at', 'readonly'],
-      ['Comments / remarks', 'comments', 'textarea'],
+      ['Department', 'assigned_department', 'text'],
+      ['Lab Deployment', 'lab_room_id', 'select'],
+      ['Last Physical Check', 'last_audited_at', 'date'],
+      ['Comments / Remarks', 'comments', 'textarea'],
     ],
   },
 ]
+
+const INVENTORY_CATEGORY_ICONS = {
+  Computers: Laptop,
+  'Monitors & Displays': Monitor,
+  Peripherals: Keyboard,
+  Networking: Network,
+  'Audio/Visual': Headphones,
+  'Components & Parts': Cpu,
+  'Cables & Adapters': Cable,
+}
+const UNCATEGORIZED_FILTER = '__uncategorized__'
 
 export function AssetsListPage() {
   const { user } = useAuth()
@@ -154,10 +186,54 @@ export function AssetsListPage() {
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('')
+  const [conditionFilter, setConditionFilter] = useState('')
+  const [acquisitionDateFrom, setAcquisitionDateFrom] = useState('')
+  const [acquisitionDateTo, setAcquisitionDateTo] = useState('')
+  const [lastPhysicalCheckFrom, setLastPhysicalCheckFrom] = useState('')
+  const [lastPhysicalCheckTo, setLastPhysicalCheckTo] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('')
+  const [labDeploymentFilter, setLabDeploymentFilter] = useState('')
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const moreFiltersRef = useRef(null)
   const [assetTypeTab, setAssetTypeTab] = useState('hardware')
   const [assetDrafts, setAssetDrafts] = useState({})
+  const [viewingAssetId, setViewingAssetId] = useState(null)
+  const [viewingAssetImage, setViewingAssetImage] = useState(null)
+  const [deletingAsset, setDeletingAsset] = useState(null)
+  const [archivingAsset, setArchivingAsset] = useState(null)
   const [savingAssetId, setSavingAssetId] = useState(null)
   const [creatingAsset, setCreatingAsset] = useState(false)
+  const [assetEditLock, setAssetEditLock] = useState(null)
+  const lockRequestVersionRef = useRef(0)
+  const assetEditLockRef = useRef(null)
+  assetEditLockRef.current = assetEditLock
+
+  const releaseAssetEditLock = useCallback(async (assetId, token) => {
+    try {
+      await api.delete(`/assets/${assetId}/edit-lock`, {
+        headers: { 'X-Asset-Edit-Lock-Token': token },
+      })
+    } catch (releaseError) {
+      setError(getErrorMessage(releaseError, 'Unable to release the edit lock. It will expire automatically.'))
+    }
+  }, [])
+
+  const closeAssetEditor = useCallback(async () => {
+    lockRequestVersionRef.current += 1
+    setViewingAssetId(null)
+    const activeLock = assetEditLock
+    setAssetEditLock(null)
+    if (activeLock?.token) {
+      await releaseAssetEditLock(activeLock.assetId, activeLock.token)
+    }
+  }, [assetEditLock, releaseAssetEditLock])
+
+  useEffect(() => {
+    if (!notice) return undefined
+    const timeout = window.setTimeout(() => setNotice(''), 5000)
+    return () => window.clearTimeout(timeout)
+  }, [notice])
 
   const loadInventory = useCallback(async () => {
     setLoading(true)
@@ -183,9 +259,199 @@ export function AssetsListPage() {
     }
   }, [isSuperAdmin])
 
+  const openAsset = async (asset) => {
+    const requestVersion = ++lockRequestVersionRef.current
+    const previousLock = assetEditLock?.assetId === asset.id ? assetEditLock : null
+    setViewingAssetId(asset.id)
+    setError('')
+    if (!canManageInventory) {
+      setAssetEditLock(null)
+      return
+    }
+
+    setAssetEditLock({ assetId: asset.id, status: 'acquiring' })
+    let lockToken = previousLock?.token || null
+    try {
+      let acquired = false
+      if (lockToken) {
+        try {
+          await api.post(
+            `/assets/${asset.id}/edit-lock/heartbeat`,
+            {},
+            { headers: { 'X-Asset-Edit-Lock-Token': lockToken } },
+          )
+          acquired = true
+        } catch (heartbeatError) {
+          if (heartbeatError.response?.status !== 409) throw heartbeatError
+          lockToken = null
+        }
+      }
+      if (!acquired) {
+        const { data: lockResult } = await api.post(`/assets/${asset.id}/edit-lock`)
+        lockToken = lockResult.lock_token || null
+        acquired = lockResult.acquired
+        if (!acquired) {
+          setAssetEditLock({
+            assetId: asset.id,
+            status: 'busy',
+            ownerId: lockResult.locked_by_user_id,
+            ownerName: lockResult.locked_by_name,
+          })
+          return
+        }
+      }
+      if (!lockToken) {
+        throw new Error('The edit lock response did not include an ownership token.')
+      }
+      if (requestVersion !== lockRequestVersionRef.current) {
+        if (lockToken) await releaseAssetEditLock(asset.id, lockToken)
+        return
+      }
+
+      const { data: latestAssets } = await api.get('/assets')
+      if (requestVersion !== lockRequestVersionRef.current) {
+        await releaseAssetEditLock(asset.id, lockToken)
+        return
+      }
+      setAssets(latestAssets)
+      setAssetDrafts((current) => {
+        const next = { ...current }
+        delete next[asset.id]
+        return next
+      })
+      setAssetEditLock({ assetId: asset.id, status: 'owned', token: lockToken })
+    } catch (openError) {
+      if (lockToken) await releaseAssetEditLock(asset.id, lockToken)
+      if (requestVersion === lockRequestVersionRef.current) {
+        setAssetEditLock({
+          assetId: asset.id,
+          status: 'error',
+          message: getErrorMessage(openError, 'Unable to check edit availability.'),
+        })
+      }
+    }
+  }
+
   useEffect(() => {
     loadInventory()
   }, [loadInventory])
+
+  useEffect(() => {
+    if (!deletingAsset) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setDeletingAsset(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [deletingAsset])
+
+  useEffect(() => {
+    if (viewingAssetId === null) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') closeAssetEditor()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [closeAssetEditor, viewingAssetId])
+
+  const ownedEditLock = assetEditLock?.status === 'owned' ? assetEditLock : null
+  useEffect(() => {
+    if (!ownedEditLock) return undefined
+    let active = true
+    const heartbeat = async () => {
+      try {
+        await api.post(
+          `/assets/${ownedEditLock.assetId}/edit-lock/heartbeat`,
+          {},
+          { headers: { 'X-Asset-Edit-Lock-Token': ownedEditLock.token } },
+        )
+      } catch (heartbeatError) {
+        if (active) {
+          setAssetEditLock((current) => (
+            current?.assetId === ownedEditLock.assetId && current.status === 'owned'
+              ? {
+                ...current,
+                status: 'lost',
+                message: getErrorMessage(heartbeatError, 'Your edit lock was lost. Refresh to edit again.'),
+              }
+              : current
+          ))
+        }
+      }
+    }
+    const interval = window.setInterval(heartbeat, 25000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [ownedEditLock?.assetId, ownedEditLock?.token])
+
+  const busyLockAssetId = assetEditLock?.status === 'busy' ? assetEditLock.assetId : null
+  useEffect(() => {
+    if (busyLockAssetId === null) return undefined
+    let active = true
+    const checkAvailability = async () => {
+      try {
+        const { data: lockStatus } = await api.get(`/assets/${busyLockAssetId}/edit-lock`)
+        if (!active) return
+        setAssetEditLock((current) => {
+          if (current?.assetId !== busyLockAssetId || current.status !== 'busy') return current
+          return lockStatus.locked
+            ? {
+              ...current,
+              ownerId: lockStatus.locked_by_user_id,
+              ownerName: lockStatus.locked_by_name,
+            }
+            : { assetId: busyLockAssetId, status: 'available' }
+        })
+      } catch (availabilityError) {
+        if (active) {
+          setAssetEditLock((current) => (
+            current?.assetId === busyLockAssetId && current.status === 'busy'
+              ? {
+                ...current,
+                status: 'error',
+                message: getErrorMessage(availabilityError, 'Unable to check edit availability.'),
+              }
+              : current
+          ))
+        }
+      }
+    }
+    const interval = window.setInterval(checkAvailability, 5000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [busyLockAssetId])
+
+  useEffect(() => {
+    if (!showMoreFilters) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setShowMoreFilters(false)
+    }
+    const closeOnOutsideClick = (event) => {
+      if (!moreFiltersRef.current?.contains(event.target)) setShowMoreFilters(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    return () => {
+      window.removeEventListener('keydown', closeOnEscape)
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+    }
+  }, [showMoreFilters])
+
+  useEffect(() => () => {
+    lockRequestVersionRef.current += 1
+    const activeLock = assetEditLockRef.current
+    if (activeLock?.token) {
+      api.delete(`/assets/${activeLock.assetId}/edit-lock`, {
+        headers: { 'X-Asset-Edit-Lock-Token': activeLock.token },
+      }).catch((releaseError) => {
+        console.error('Unable to release the inventory edit lock after unmount.', releaseError)
+      })
+    }
+  }, [])
 
   const categoryNames = useMemo(
     () => new Map(categories.map((category) => [category.id, category.name])),
@@ -199,31 +465,32 @@ export function AssetsListPage() {
     () => labs.filter((lab) => /^D[0-9]{3}/i.test(lab.code)),
     [labs],
   )
+  const departmentOptions = useMemo(
+    () => [...new Set(assets.map((asset) => asset.assigned_department?.trim()).filter(Boolean))]
+      .sort((left, right) => left.localeCompare(right)),
+    [assets],
+  )
 
   const hardwareSummaryCards = [
     {
       label: 'Total hardware assets',
       value: assets.length,
       detail: 'All registered hardware',
-      icon: Boxes,
     },
     {
       label: 'Available',
       value: assets.filter((asset) => asset.status === 'available').length,
       detail: 'Ready for deployment',
-      icon: PackageCheck,
     },
     {
       label: 'Deployed',
       value: assets.filter((asset) => ['in_use', 'borrowed'].includes(asset.status)).length,
       detail: 'Includes deployed and borrowed assets',
-      icon: MonitorCheck,
     },
     {
       label: 'Unavailable',
       value: assets.filter((asset) => ['under_repair', 'retired'].includes(asset.status)).length,
       detail: 'Under repair or retired',
-      icon: Wrench,
     },
   ]
 
@@ -231,12 +498,29 @@ export function AssetsListPage() {
     const query = search.trim().toLowerCase()
     return assets.filter((asset) => {
       if (statusFilter && getInventoryStatus(asset.status) !== statusFilter) return false
+      if (selectedCategoryFilter === UNCATEGORIZED_FILTER && asset.category_id != null) return false
+      if (
+        selectedCategoryFilter
+        && selectedCategoryFilter !== UNCATEGORIZED_FILTER
+        && String(asset.category_id) !== selectedCategoryFilter
+      ) return false
+      if (conditionFilter && getInventoryCondition(asset.condition) !== conditionFilter) return false
+      if (!matchesDateRange(asset.acquisition_date, acquisitionDateFrom, acquisitionDateTo)) return false
+      if (!matchesDateRange(asset.last_audited_at, lastPhysicalCheckFrom, lastPhysicalCheckTo)) return false
+      if (departmentFilter === '__unassigned__' && asset.assigned_department?.trim()) return false
+      if (departmentFilter && departmentFilter !== '__unassigned__'
+        && asset.assigned_department?.trim() !== departmentFilter) return false
+      if (labDeploymentFilter === '__unassigned__' && asset.lab_room_id != null) return false
+      if (labDeploymentFilter && labDeploymentFilter !== '__unassigned__'
+        && String(asset.lab_room_id) !== labDeploymentFilter) return false
       if (!query) return true
       return [
         asset.asset_tag,
         asset.name,
         asset.serial_number,
         asset.brand_model,
+        asset.motherboard,
+        asset.video_card,
         asset.mac_address,
         asset.operating_system,
         asset.processor,
@@ -244,22 +528,94 @@ export function AssetsListPage() {
         categoryNames.get(asset.category_id),
       ].some((value) => value?.toLowerCase().includes(query))
     })
-  }, [assets, categoryNames, search, statusFilter])
+  }, [
+    acquisitionDateFrom,
+    acquisitionDateTo,
+    assets,
+    categoryNames,
+    conditionFilter,
+    departmentFilter,
+    labDeploymentFilter,
+    lastPhysicalCheckFrom,
+    lastPhysicalCheckTo,
+    search,
+    selectedCategoryFilter,
+    statusFilter,
+  ])
 
-  const submitNewAsset = async (changes) => {
+  const toggleCategoryFilter = (categoryId) => {
+    const filterValue = categoryId === null ? UNCATEGORIZED_FILTER : String(categoryId)
+    setSelectedCategoryFilter((current) => (current === filterValue ? '' : filterValue))
+  }
+
+  const submitNewAsset = async (changes, _reason, imageFile) => {
     if (!creatingAsset) return
     setSaving(true)
     setError('')
     setNotice('')
     try {
-      await api.post('/assets', changes)
-      setNotice('Hardware item added to inventory.')
+      const { data: createdAsset } = await api.post('/assets', changes)
       setCreatingAsset(false)
+      let imageUploadError = ''
+      if (imageFile) {
+        try {
+          await uploadAssetImage(createdAsset.id, imageFile)
+        } catch (uploadError) {
+          imageUploadError = getErrorMessage(uploadError, 'The item was added, but its image could not be uploaded.')
+        }
+      }
       await loadInventory()
+      if (imageUploadError) {
+        setError(imageUploadError)
+      } else {
+        setNotice(imageFile
+          ? 'Hardware item added with its image.'
+          : 'Hardware item added to inventory.')
+      }
     } catch (submitError) {
       setError(getErrorMessage(submitError, 'Unable to submit the inventory changes.'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const selectAssetImage = async (asset, event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!isSupportedAssetImage(file)) {
+      setError(`Choose a JPG, PNG, or WebP image up to ${MAX_ASSET_IMAGE_BYTES / 1024 / 1024} MB.`)
+      return
+    }
+    const activeLock = assetEditLock?.assetId === asset.id && assetEditLock.status === 'owned'
+      ? assetEditLock
+      : null
+    if (!activeLock) {
+      setError('You no longer have permission to edit this item. Refresh the inventory item to try again.')
+      return
+    }
+    setSavingAssetId(asset.id)
+    setError('')
+    setNotice('')
+    try {
+      const { data: updatedAsset } = await uploadAssetImage(asset.id, file, activeLock.token)
+      setAssets((current) => current.map((item) => (item.id === asset.id ? updatedAsset : item)))
+      setNotice('Inventory image uploaded.')
+    } catch (uploadError) {
+      setError(getErrorMessage(uploadError, 'Unable to upload this inventory image.'))
+      if (isAssetEditLockConflict(uploadError)) {
+        setAssetEditLock((current) => (
+          current?.assetId === asset.id
+            ? {
+              ...current,
+              status: 'lost',
+              message: getErrorMessage(uploadError, 'Your edit lock was lost. Refresh to edit again.'),
+            }
+            : current
+        ))
+      }
+    } finally {
+      setSavingAssetId(null)
     }
   }
 
@@ -274,9 +630,16 @@ export function AssetsListPage() {
   }
 
   const saveAsset = async (asset) => {
+    const activeLock = assetEditLock?.assetId === asset.id && assetEditLock.status === 'owned'
+      ? assetEditLock
+      : null
+    if (!activeLock) {
+      setError('You no longer have permission to edit this item. Refresh the inventory item to try again.')
+      return
+    }
     const draft = assetDrafts[asset.id] || createAssetDraft(asset)
-    if (!draft.asset_tag.trim() || !draft.name.trim() || !draft.category_id) {
-      setError('Tag number, asset name, and category are required.')
+    if (!draft.name.trim()) {
+      setError('Asset name is required.')
       return
     }
 
@@ -285,23 +648,29 @@ export function AssetsListPage() {
     setNotice('')
     try {
       const { data: updatedAsset } = await api.patch(`/assets/${asset.id}`, {
-        asset_tag: draft.asset_tag.trim().toUpperCase(),
+        asset_tag: nullableText(draft.asset_tag)?.toUpperCase() || null,
         name: draft.name.trim(),
         serial_number: nullableText(draft.serial_number),
         brand_model: nullableText(draft.brand_model),
+        motherboard: nullableText(draft.motherboard),
+        video_card: nullableText(draft.video_card),
         mac_address: nullableText(draft.mac_address),
         operating_system: nullableText(draft.operating_system),
         processor: nullableText(draft.processor),
         ram: nullableText(draft.ram),
         storage: nullableText(draft.storage),
         acquisition_date: draft.acquisition_date || null,
-        acquisition_cost: nullableNumber(draft.acquisition_cost),
+        last_audited_at: draft.last_audited_at
+          ? `${draft.last_audited_at}T00:00:00Z`
+          : null,
         assigned_department: nullableText(draft.assigned_department),
         comments: nullableText(draft.comments),
-        category_id: Number(draft.category_id),
+        category_id: nullableNumber(draft.category_id),
         lab_room_id: nullableNumber(draft.lab_room_id),
         status: getStoredAssetStatus(draft.status, asset.status),
         condition: draft.condition,
+      }, {
+        headers: { 'X-Asset-Edit-Lock-Token': activeLock.token },
       })
       setAssets((current) => current.map((item) => (item.id === asset.id ? updatedAsset : item)))
       setAssetDrafts((current) => {
@@ -309,24 +678,103 @@ export function AssetsListPage() {
         delete next[asset.id]
         return next
       })
+      lockRequestVersionRef.current += 1
+      setViewingAssetId(null)
+      setAssetEditLock(null)
+      await releaseAssetEditLock(asset.id, activeLock.token)
       setNotice('Inventory item updated.')
     } catch (saveError) {
       setError(getErrorMessage(saveError, 'Unable to save this inventory item.'))
+      if (isAssetEditLockConflict(saveError)) {
+        setAssetEditLock((current) => (
+          current?.assetId === asset.id
+            ? {
+              ...current,
+              status: 'lost',
+              message: getErrorMessage(saveError, 'Your edit lock was lost. Refresh to edit again.'),
+            }
+            : current
+        ))
+      }
     } finally {
       setSavingAssetId(null)
     }
   }
 
   const archiveAsset = async (asset) => {
-    if (!window.confirm(`Archive ${asset.name} (${asset.asset_tag}) from active inventory?`)) return
+    const activeLock = assetEditLock?.assetId === asset.id && assetEditLock.status === 'owned'
+      ? assetEditLock
+      : null
+    if (!activeLock) {
+      setArchivingAsset(null)
+      setError('You no longer have permission to edit this item. Refresh the inventory item to try again.')
+      return
+    }
+    setArchivingAsset(null)
     setError('')
     setNotice('')
+    setSavingAssetId(asset.id)
     try {
-      await api.post(`/assets/${asset.id}/archive`)
+      await api.post(`/assets/${asset.id}/archive`, {}, {
+        headers: { 'X-Asset-Edit-Lock-Token': activeLock.token },
+      })
+      lockRequestVersionRef.current += 1
+      setViewingAssetId(null)
+      setAssetEditLock(null)
       setNotice('Hardware item archived.')
       await loadInventory()
     } catch (archiveError) {
       setError(getErrorMessage(archiveError, 'Unable to archive this hardware item.'))
+      if (isAssetEditLockConflict(archiveError)) {
+        setAssetEditLock((current) => (
+          current?.assetId === asset.id
+            ? { ...current, status: 'lost', message: getErrorMessage(archiveError, 'Your edit lock was lost.') }
+            : current
+        ))
+      }
+    } finally {
+      setSavingAssetId(null)
+    }
+  }
+
+  const deleteAsset = async (asset) => {
+    const activeLock = assetEditLock?.assetId === asset.id && assetEditLock.status === 'owned'
+      ? assetEditLock
+      : null
+    if (!activeLock) {
+      setDeletingAsset(null)
+      setError('You no longer have permission to edit this item. Refresh the inventory item to try again.')
+      return
+    }
+    setDeletingAsset(null)
+    setSavingAssetId(asset.id)
+    setError('')
+    setNotice('')
+    try {
+      await api.delete(`/assets/${asset.id}`, {
+        headers: { 'X-Asset-Edit-Lock-Token': activeLock.token },
+      })
+      lockRequestVersionRef.current += 1
+      setViewingAssetId(null)
+      setAssetEditLock(null)
+      setAssets((current) => current.filter((item) => item.id !== asset.id))
+      setAssetDrafts((current) => {
+        const next = { ...current }
+        delete next[asset.id]
+        return next
+      })
+      setNotice('Hardware item permanently deleted.')
+    } catch (deleteError) {
+      setError(getErrorMessage(deleteError, 'Unable to delete this hardware item.'))
+      if (isAssetEditLockConflict(deleteError)) {
+        setAssetEditLock((current) => (
+          current?.assetId === asset.id
+            ? { ...current, status: 'lost', message: getErrorMessage(deleteError, 'Your edit lock was lost.') }
+            : current
+        ))
+      }
+    } finally {
+      setSavingAssetId(null)
     }
   }
 
@@ -343,12 +791,19 @@ export function AssetsListPage() {
   }
 
   const inputClass =
-    'rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen'
+    'rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-normal text-evergreen'
+  const activeMoreFilterCount = [
+    conditionFilter,
+    acquisitionDateFrom || acquisitionDateTo,
+    lastPhysicalCheckFrom || lastPhysicalCheckTo,
+    departmentFilter,
+    labDeploymentFilter,
+  ].filter(Boolean).length
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-palm-leaf/25">
-        <div role="tablist" aria-label="Inventory asset type" className="flex flex-wrap gap-2">
+    <section className="flex h-full min-h-0 flex-col gap-5 overflow-hidden">
+      <div className="flex justify-center border-b border-palm-leaf/25">
+        <div role="tablist" aria-label="Inventory asset type" className="flex max-w-full flex-wrap justify-center gap-2">
           <button
             type="button"
             role="tab"
@@ -379,15 +834,6 @@ export function AssetsListPage() {
             </button>
           )}
         </div>
-        <span className="rounded-full bg-palm-leaf/15 px-3 py-1 text-xs font-semibold capitalize text-evergreen">
-          {isSuperAdmin
-            ? 'Super Admin · full inventory management'
-            : isCustodian
-              ? 'Custodian · manage inventory and audit'
-              : canRunAudits
-                ? 'TRIL · view and audit'
-                : 'View only'}
-        </span>
       </div>
 
       {error && (
@@ -397,9 +843,25 @@ export function AssetsListPage() {
         </div>
       )}
       {notice && (
-        <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <Check className="mt-0.5 h-4 w-4 shrink-0" />
-          {notice}
+        <div
+          className="fixed left-1/2 top-16 z-[80] w-[min(22rem,calc(100%-2rem))] -translate-x-1/2"
+          aria-live="polite"
+        >
+          <div role="status" className="flex items-start gap-3 rounded-lg border-l-4 border-emerald-700 bg-emerald-700 px-4 py-3 text-white shadow-lg">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold">Success</p>
+              <p className="mt-0.5 text-xs opacity-90">{notice}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setNotice('')}
+              className="rounded p-0.5 opacity-70 hover:opacity-100"
+              aria-label="Dismiss"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -413,84 +875,405 @@ export function AssetsListPage() {
       )}
 
       {assetTypeTab === 'hardware' && (
-        <div className="overflow-hidden rounded-xl border border-palm-leaf/30 bg-white shadow-sm">
-          <div className="flex flex-wrap gap-3 border-b border-palm-leaf/20 p-4">
-            <label className="relative min-w-[220px] flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-hunter-green" />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search tag, item, serial, MAC, department…"
-                className={`${inputClass} w-full pl-9`}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-palm-leaf/30 bg-white shadow-sm">
+          <div className="shrink-0 border-b border-palm-leaf/20 p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="relative min-w-[220px] flex-1">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-hunter-green" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search tag, item, serial, MAC, department…"
+                  className={`${inputClass} w-full pl-9`}
+                />
+              </label>
+              <div role="group" aria-label="Filter inventory by category" className="flex shrink-0 items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-hunter-green">Categories</span>
+                {categories.map((category) => {
+                  const CategoryIcon = INVENTORY_CATEGORY_ICONS[category.name] || Package
+                  const selected = selectedCategoryFilter === String(category.id)
+                  return (
+                    <button
+                      key={category.id}
+                      type="button"
+                      title={category.name}
+                      aria-label={`Filter by ${category.name}`}
+                      aria-pressed={selected}
+                      onClick={() => toggleCategoryFilter(category.id)}
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green ${
+                        selected
+                          ? 'border-gray-400 bg-gray-200 text-gray-700'
+                          : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-50'
+                      }`}
+                    >
+                      <CategoryIcon className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  )
+                })}
+                {assets.some((asset) => asset.category_id == null) && (
+                  <button
+                    type="button"
+                    title="Uncategorized"
+                    aria-label="Filter by uncategorized"
+                    aria-pressed={selectedCategoryFilter === UNCATEGORIZED_FILTER}
+                    onClick={() => toggleCategoryFilter(null)}
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green ${
+                      selectedCategoryFilter === UNCATEGORIZED_FILTER
+                        ? 'border-gray-400 bg-gray-200 text-gray-700'
+                        : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-50'
+                    }`}
+                  >
+                    <Package className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                )}
+                {selectedCategoryFilter && (
+                  <button
+                    type="button"
+                    title="Clear category filter"
+                    aria-label="Clear category filter"
+                    onClick={() => setSelectedCategoryFilter('')}
+                    className="ml-1 flex h-8 w-8 items-center justify-center rounded-full border border-gray-300 text-gray-600 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              <InventoryStatusSelect
+                value={statusFilter}
+                onValueChange={setStatusFilter}
+                includeAll
+                menuAlign="right"
+                className={`${inputClass} ${statusFilter ? 'w-40' : 'w-32'}`}
+                ariaLabel="Filter inventory by status"
               />
-            </label>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className={inputClass}>
-              <option value="">All statuses</option>
-              {INVENTORY_STATUS_OPTIONS.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-            {canManageInventory && (
-              <button
-                type="button"
-                onClick={() => setCreatingAsset(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-hunter-green px-3 py-2 text-sm font-semibold text-white hover:bg-evergreen"
-              >
-                <Plus className="h-4 w-4" /> Add item
-              </button>
-            )}
+              <div ref={moreFiltersRef} className="relative">
+                <button
+                  type="button"
+                  aria-expanded={showMoreFilters}
+                  aria-controls="inventory-more-filters"
+                  onClick={() => setShowMoreFilters((open) => !open)}
+                  className={`${inputClass} inline-flex items-center gap-2 whitespace-nowrap hover:bg-gray-50`}
+                >
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  More filters
+                  {activeMoreFilterCount > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-hunter-green px-1 text-[10px] font-semibold text-white">
+                      {activeMoreFilterCount}
+                    </span>
+                  )}
+                </button>
+                {showMoreFilters && (
+                  <div
+                    id="inventory-more-filters"
+                    role="region"
+                    aria-label="Additional inventory filters"
+                    className="absolute right-0 top-full z-30 mt-2 w-[min(44rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-4 shadow-xl"
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <h3 className="text-sm font-bold text-evergreen">More filters</h3>
+                      {activeMoreFilterCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConditionFilter('')
+                            setAcquisitionDateFrom('')
+                            setAcquisitionDateTo('')
+                            setLastPhysicalCheckFrom('')
+                            setLastPhysicalCheckTo('')
+                            setDepartmentFilter('')
+                            setLabDeploymentFilter('')
+                          }}
+                          className="rounded px-2 py-1 text-xs font-semibold text-hunter-green hover:bg-lime-cream"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                      <label className="block text-xs font-semibold text-evergreen">
+                        Condition
+                        <select
+                          value={conditionFilter}
+                          onChange={(event) => setConditionFilter(event.target.value)}
+                          className={`${inputClass} mt-1 w-full`}
+                        >
+                          <option value="">All conditions</option>
+                          {INVENTORY_CONDITION_OPTIONS.map(({ value, label }) => (
+                            <option key={value} value={value}>{label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <fieldset className="min-w-0">
+                        <legend className="text-xs font-semibold text-evergreen">Acquisition date (From – To)</legend>
+                        <div className="mt-1 grid grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            aria-label="Acquisition date from"
+                            value={acquisitionDateFrom}
+                            max={acquisitionDateTo || undefined}
+                            onChange={(event) => setAcquisitionDateFrom(event.target.value)}
+                            className={`${inputClass} w-full`}
+                          />
+                          <input
+                            type="date"
+                            aria-label="Acquisition date to"
+                            value={acquisitionDateTo}
+                            min={acquisitionDateFrom || undefined}
+                            onChange={(event) => setAcquisitionDateTo(event.target.value)}
+                            className={`${inputClass} w-full`}
+                          />
+                        </div>
+                      </fieldset>
+                      <fieldset className="min-w-0">
+                        <legend className="text-xs font-semibold text-evergreen">Last Physical Check (From – To)</legend>
+                        <div className="mt-1 grid grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            aria-label="Last Physical Check from"
+                            value={lastPhysicalCheckFrom}
+                            max={lastPhysicalCheckTo || undefined}
+                            onChange={(event) => setLastPhysicalCheckFrom(event.target.value)}
+                            className={`${inputClass} w-full`}
+                          />
+                          <input
+                            type="date"
+                            aria-label="Last Physical Check to"
+                            value={lastPhysicalCheckTo}
+                            min={lastPhysicalCheckFrom || undefined}
+                            onChange={(event) => setLastPhysicalCheckTo(event.target.value)}
+                            className={`${inputClass} w-full`}
+                          />
+                        </div>
+                      </fieldset>
+                      <label className="block text-xs font-semibold text-evergreen">
+                        Assigned department
+                        <select
+                          value={departmentFilter}
+                          onChange={(event) => setDepartmentFilter(event.target.value)}
+                          className={`${inputClass} mt-1 w-full`}
+                        >
+                          <option value="">All departments</option>
+                          <option value="__unassigned__">Not assigned</option>
+                          {departmentOptions.map((department) => (
+                            <option key={department} value={department}>{department}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-xs font-semibold text-evergreen">
+                        Lab deployment
+                        <select
+                          value={labDeploymentFilter}
+                          onChange={(event) => setLabDeploymentFilter(event.target.value)}
+                          className={`${inputClass} mt-1 w-full`}
+                        >
+                          <option value="">All lab deployments</option>
+                          <option value="__unassigned__">Not assigned to a room</option>
+                          {scheduleLabs.map((lab) => (
+                            <option key={lab.id} value={String(lab.id)}>{formatLabDeploymentName(lab)}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {canManageInventory && (
+                <button
+                  type="button"
+                  aria-label="Add item"
+                  title="Add item"
+                  onClick={() => setCreatingAsset(true)}
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-hunter-green text-white hover:bg-evergreen"
+                >
+                  <Plus className="h-5 w-5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
 
           {loading ? (
-            <p className="p-8 text-center text-sm text-hunter-green">Loading inventory…</p>
+            <p className="flex min-h-0 flex-1 items-center justify-center p-8 text-center text-sm text-hunter-green">Loading inventory…</p>
           ) : visibleAssets.length === 0 ? (
-            <p className="p-8 text-center text-sm text-hunter-green">No inventory items match your search.</p>
+            <p className="flex min-h-0 flex-1 items-center justify-center p-8 text-center text-sm text-hunter-green">No inventory items match your search.</p>
           ) : (
-            <div className="divide-y divide-palm-leaf/20">
+            <div className="min-h-0 flex-1 divide-y divide-palm-leaf/20 overflow-y-auto">
               {visibleAssets.map((asset) => {
                 const status = displayStatus(asset.status)
+                const categoryName = categoryNames.get(asset.category_id)
                 const draft = assetDrafts[asset.id] || createAssetDraft(asset)
                 const labRoom = asset.lab_room_id == null ? null : labRooms.get(asset.lab_room_id)
+                const currentEditLock = assetEditLock?.assetId === asset.id ? assetEditLock : null
+                const canEditAsset = canManageInventory && currentEditLock?.status === 'owned'
 
                 return (
-                  <details key={asset.id} className="group">
-                    <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-cornsilk/40 [&::-webkit-details-marker]:hidden">
-                      <ChevronDown className="h-4 w-4 shrink-0 text-hunter-green transition-transform group-open:rotate-180" />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                          <span className="text-base font-semibold text-evergreen">
-                            {asset.name}{asset.lab_room_id != null
-                              ? ` - ${labRoom ? formatLabRoomName(labRoom) : asset.lab_room_id}`
-                              : ''}
-                          </span>
+                  <div key={asset.id}>
+                    <button
+                      type="button"
+                      onClick={() => openAsset(asset)}
+                      aria-label={`View ${asset.name} inventory details`}
+                      className="flex w-full cursor-pointer items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-cornsilk/40 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-hunter-green"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <span className="text-base font-semibold text-evergreen">
+                              {asset.name}{asset.lab_room_id != null
+                                ? ` - ${labRoom ? formatLabRoomName(labRoom) : asset.lab_room_id}`
+                                : ''}
+                            </span>
+                          </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                            <span className="text-hunter-green">
+                              Department: {asset.assigned_department || 'Not assigned'}
+                            </span>
+                            <span className="text-hunter-green">
+                              Condition: {displayCondition(asset.condition)}
+                            </span>
+                            <span className="text-hunter-green">
+                              Category: {categoryName || 'Uncategorized'}
+                            </span>
+                          </div>
                         </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                          <span className="text-hunter-green">Tag: {asset.asset_tag}</span>
-                          <span className="text-hunter-green">Serial: {asset.serial_number || '—'}</span>
-                          <span className="rounded-full bg-cornsilk px-2.5 py-1 font-semibold text-evergreen">
-                            Category · {categoryNames.get(asset.category_id) || '—'}
-                          </span>
-                          <span className="rounded-full bg-lime-cream px-2.5 py-1 font-semibold text-evergreen">
-                            Assigned department · {asset.assigned_department || 'Not assigned'}
-                          </span>
-                          <span className={`rounded-full px-2.5 py-1 font-semibold ${conditionBadgeClass(asset.condition)}`}>
-                            Condition · {displayCondition(asset.condition)}
-                          </span>
-                        </div>
+                        <span
+                          role="img"
+                          aria-label={status}
+                          title={status}
+                          className={`h-3 w-3 shrink-0 self-center rounded-full ${status === 'available' ? 'bg-emerald-700' : status === 'deployed' ? 'bg-orange-500' : 'bg-red-600'}`}
+                        />
                       </div>
-                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${status === 'available' ? 'bg-lime-cream text-evergreen' : status === 'deployed' ? 'bg-hunter-green text-cornsilk' : 'bg-cornsilk text-hunter-green'}`}>
-                        {status}
-                      </span>
-                    </summary>
-                    <div className="border-t border-palm-leaf/15 bg-cornsilk/20 px-4 py-4 sm:px-8">
+                    </button>
+                    {viewingAssetId === asset.id && (
+                      <div
+                        className="fixed inset-0 z-[80] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
+                        onMouseDown={(event) => {
+                          if (event.target === event.currentTarget) closeAssetEditor()
+                        }}
+                      >
+                        <section
+                          role="dialog"
+                          aria-modal="true"
+                          aria-labelledby={`asset-detail-title-${asset.id}`}
+                          onMouseDown={(event) => event.stopPropagation()}
+                          className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl"
+                        >
+                          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-gray-200 px-5 py-4">
+                            <div className="min-w-0">
+                              <h2 id={`asset-detail-title-${asset.id}`} className="text-lg font-bold text-evergreen">{asset.name}</h2>
+                              <p className="mt-1 text-sm text-hunter-green">
+                                Department: {asset.assigned_department || 'Not assigned'}
+                                <span className="mx-2" aria-hidden="true">·</span>
+                                Condition: {displayCondition(asset.condition)}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={closeAssetEditor}
+                              aria-label="Close inventory item details"
+                              className="shrink-0 rounded-lg p-2 text-hunter-green hover:bg-palm-leaf/10"
+                            >
+                              <X className="h-5 w-5" />
+                            </button>
+                          </header>
+                          {canManageInventory && currentEditLock && currentEditLock.status !== 'owned' && (
+                            <div
+                              role={currentEditLock.status === 'error' || currentEditLock.status === 'lost' ? 'alert' : 'status'}
+                              className={`shrink-0 border-b px-5 py-3 text-sm ${
+                                currentEditLock.status === 'error' || currentEditLock.status === 'lost'
+                                  ? 'border-red-200 bg-red-50 text-red-800'
+                                  : 'border-amber-200 bg-amber-50 text-amber-900'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <p>
+                                  {currentEditLock.status === 'acquiring' && 'Checking edit availability…'}
+                                  {currentEditLock.status === 'busy' && (
+                                    <>This item is currently being edited by <strong>{currentEditLock.ownerName || 'another user'}</strong>. You can view it, but not edit it.</>
+                                  )}
+                                  {currentEditLock.status === 'available' && 'This item is now available. Refresh it before editing.'}
+                                  {(currentEditLock.status === 'error' || currentEditLock.status === 'lost')
+                                    && (currentEditLock.message || 'Your edit lock is no longer active. Refresh to try again.')}
+                                </p>
+                                {(currentEditLock.status === 'available'
+                                  || currentEditLock.status === 'error'
+                                  || currentEditLock.status === 'lost') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openAsset(asset)}
+                                    className="shrink-0 rounded-lg border border-current px-3 py-1.5 text-xs font-semibold hover:bg-white/60"
+                                  >
+                                    Refresh and edit
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                          <div className="min-h-0 overflow-y-auto bg-white px-4 py-4 sm:px-8">
                       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                         {INLINE_EDIT_SECTIONS.map(({ title, fields }) => (
-                          <section key={title} className="min-w-0 space-y-3 rounded-xl border border-palm-leaf/20 bg-white/70 p-4">
+                          <section
+                            key={title}
+                            className={`min-w-0 space-y-3 rounded-xl border border-gray-200 bg-gray-50 p-4 ${title === 'Assignment & Status' ? 'flex min-h-0 flex-col' : ''}`}
+                          >
                             <h3 className="border-b border-palm-leaf/20 pb-2 text-sm font-bold text-evergreen">{title}</h3>
-                            <div className="grid grid-cols-1 gap-x-4 gap-y-4">
+                            {title === 'Basic Information' && (
+                              <div>
+                                <input
+                                  id={`asset-image-${asset.id}`}
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  onChange={(event) => selectAssetImage(asset, event)}
+                                  className="sr-only"
+                                />
+                                {asset.image_url ? (
+                                  <div className="relative">
+                                    <button
+                                      type="button"
+                                      aria-label={`View ${asset.name} image`}
+                                      onClick={() => setViewingAssetImage({ url: asset.image_url, name: asset.name })}
+                                      className="h-48 w-full overflow-hidden rounded-lg border border-gray-300 bg-white focus-visible:outline-2 focus-visible:outline-hunter-green"
+                                    >
+                                      <img src={asset.image_url} alt="" className="h-full w-full object-contain" />
+                                    </button>
+                                    {canEditAsset && (
+                                      <button
+                                        type="button"
+                                        aria-label={`Replace ${asset.name} image`}
+                                        title="Replace image"
+                                        disabled={savingAssetId === asset.id}
+                                        onClick={() => document.getElementById(`asset-image-${asset.id}`)?.click()}
+                                        className="absolute right-2 top-2 rounded-full border border-palm-leaf/40 bg-cornsilk p-2 text-evergreen shadow-sm hover:bg-lime-cream disabled:cursor-not-allowed disabled:opacity-60"
+                                      >
+                                        <ImagePlus className="h-4 w-4" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : canEditAsset ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Upload ${asset.name} image`}
+                                    title="Upload image"
+                                    disabled={savingAssetId === asset.id}
+                                    onClick={() => document.getElementById(`asset-image-${asset.id}`)?.click()}
+                                    className="flex h-48 w-full items-center justify-center rounded-lg border border-dashed border-palm-leaf/50 text-hunter-green hover:bg-lime-cream/50 focus-visible:outline-2 focus-visible:outline-hunter-green disabled:cursor-not-allowed disabled:opacity-60"
+                                  >
+                                    {savingAssetId === asset.id
+                                      ? <span className="text-sm">Uploading…</span>
+                                      : <Plus className="h-8 w-8" aria-hidden="true" />}
+                                  </button>
+                                ) : (
+                                  <div className="flex h-48 w-full items-center justify-center rounded-lg border border-dashed border-palm-leaf/40 text-hunter-green">
+                                    <ImagePlus className="h-7 w-7" aria-hidden="true" />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            <div className={title === 'Assignment & Status'
+                              ? 'flex min-h-0 flex-1 flex-col gap-4'
+                              : 'grid grid-cols-1 gap-x-4 gap-y-4'}
+                            >
                               {fields.map(([label, field, type]) => {
-                                if (!canManageInventory || type === 'readonly') {
+                                if (!canEditAsset || type === 'readonly') {
                                   return (
                                     <div key={field} className="min-w-0">
                                       <p className="text-xs font-semibold text-evergreen">{label}</p>
@@ -502,47 +1285,58 @@ export function AssetsListPage() {
                                 }
 
                                 const options = field === 'category_id'
-                                  ? categories.map((category) => ({ value: String(category.id), label: category.name }))
+                                  ? categories.map((category) => ({
+                                    value: String(category.id),
+                                    label: formatInventoryCategoryOption(category),
+                                  }))
                                   : field === 'lab_room_id'
                                     ? scheduleLabs.map((lab) => ({
                                       value: String(lab.id),
-                                      label: formatLabRoomName(lab),
+                                      label: formatLabDeploymentName(lab),
                                     }))
-                                  : field === 'status'
-                                    ? INVENTORY_STATUS_OPTIONS
-                                    : field === 'condition'
+                                  : field === 'condition'
                                       ? INVENTORY_CONDITION_OPTIONS
                                       : []
 
                                 return (
-                                  <label key={field} className="block min-w-0 text-xs font-semibold text-evergreen">
+                                  <label
+                                    key={field}
+                                    className={`min-w-0 text-xs font-semibold text-evergreen ${field === 'comments' && title === 'Assignment & Status' ? 'flex min-h-0 flex-1 flex-col' : 'block'}`}
+                                  >
                                     {label}
                                     {type === 'textarea' ? (
                                       <textarea
                                         value={draft[field]}
                                         onChange={(event) => updateAssetDraft(asset, field, event.target.value)}
                                         rows={2}
-                                        className={`${inputClass} mt-1 w-full`}
+                                        className={`${inputClass} mt-1 w-full ${field === 'comments' && title === 'Assignment & Status' ? 'min-h-0 flex-1 resize-none' : ''}`}
                                       />
                                     ) : type === 'select' ? (
-                                      <select
-                                        value={draft[field]}
-                                        onChange={(event) => updateAssetDraft(asset, field, event.target.value)}
-                                        required={field === 'category_id'}
-                                        className={`${inputClass} mt-1 w-full`}
-                                      >
-                                        {field === 'category_id' && <option value="">Select a category</option>}
-                                        {field === 'lab_room_id' && <option value="">Not assigned to a room</option>}
-                                        {options.map(({ value, label: optionLabel }) => (
-                                          <option key={value} value={value}>{optionLabel}</option>
-                                        ))}
-                                      </select>
+                                      field === 'status' ? (
+                                        <InventoryStatusSelect
+                                          value={draft[field]}
+                                          onValueChange={(value) => updateAssetDraft(asset, field, value)}
+                                          className={`${inputClass} mt-1 w-full`}
+                                        />
+                                      ) : (
+                                        <InventorySelect
+                                          value={draft[field]}
+                                          onChange={(event) => updateAssetDraft(asset, field, event.target.value)}
+                                          className={`${inputClass} w-full`}
+                                          wrapperClassName="mt-1"
+                                        >
+                                          {field === 'category_id' && <option value="">No category</option>}
+                                          {field === 'lab_room_id' && <option value="">Not assigned to a room</option>}
+                                          {options.map(({ value, label: optionLabel }) => (
+                                            <option key={value} value={value}>{optionLabel}</option>
+                                          ))}
+                                        </InventorySelect>
+                                      )
                                     ) : (
                                       <input
                                         type={type}
                                         min={type === 'number' ? '0' : undefined}
                                         maxLength={field === 'asset_tag' ? 60 : undefined}
-                                        step={field === 'acquisition_cost' ? '0.01' : undefined}
                                         value={draft[field]}
                                         onChange={(event) => updateAssetDraft(asset, field, event.target.value)}
                                         required={field === 'name'}
@@ -556,16 +1350,26 @@ export function AssetsListPage() {
                           </section>
                         ))}
                       </div>
-                      {canManageInventory && (
-                        <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-palm-leaf/15 pt-4">
-                          <button
-                            type="button"
-                            onClick={() => archiveAsset(asset)}
-                            disabled={savingAssetId === asset.id}
-                            className="inline-flex items-center gap-1 rounded-lg border border-palm-leaf/40 px-2.5 py-1.5 text-xs font-semibold text-hunter-green hover:bg-lime-cream/50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Archive
-                          </button>
+                      {canEditAsset && (
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-palm-leaf/15 pt-4">
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setDeletingAsset(asset)}
+                              disabled={savingAssetId === asset.id}
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setArchivingAsset(asset)}
+                              disabled={savingAssetId === asset.id}
+                              className="inline-flex items-center gap-1 rounded-lg border border-palm-leaf/40 px-2.5 py-1.5 text-xs font-semibold text-hunter-green hover:bg-lime-cream/50 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              Archive
+                            </button>
+                          </div>
                           <button
                             type="button"
                             onClick={() => saveAsset(asset)}
@@ -576,8 +1380,11 @@ export function AssetsListPage() {
                           </button>
                         </div>
                       )}
-                    </div>
-                  </details>
+                          </div>
+                        </section>
+                      </div>
+                    )}
+                  </div>
                 )
               })}
             </div>
@@ -586,7 +1393,7 @@ export function AssetsListPage() {
       )}
 
       {assetTypeTab === 'hardware' && isSuperAdmin && (
-        <section className="space-y-3">
+        <section className="flex max-h-48 shrink-0 flex-col gap-3 overflow-hidden">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-lg font-bold text-evergreen">
               Pending edit requests
@@ -602,7 +1409,7 @@ export function AssetsListPage() {
               There are no pending edit requests.
             </p>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-palm-leaf/30 bg-white shadow-sm">
+            <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-palm-leaf/30 bg-white shadow-sm">
               <table className="w-full min-w-[1100px] text-left text-sm">
                 <thead className="bg-cornsilk/70 text-xs uppercase tracking-wide text-hunter-green">
                   <tr>
@@ -619,7 +1426,7 @@ export function AssetsListPage() {
                     <tr key={request.id} className="align-top">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-evergreen">{request.asset_name}</p>
-                        <p className="text-xs text-hunter-green">{request.asset_tag}</p>
+                        <p className="text-xs text-hunter-green">{request.asset_tag || 'No tag assigned'}</p>
                         <p className="mt-1 text-xs text-hunter-green">{new Date(request.created_at).toLocaleString()}</p>
                       </td>
                       <td className="px-4 py-3 text-evergreen">
@@ -666,15 +1473,78 @@ export function AssetsListPage() {
       )}
 
       {assetTypeTab === 'software' && (
-        <SoftwareAssetsTab
-          isSuperAdmin={isSuperAdmin}
-          isCustodian={isCustodian}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <SoftwareAssetsTab
+            isSuperAdmin={isSuperAdmin}
+            isCustodian={isCustodian}
+          />
+        </div>
+      )}
+      {assetTypeTab === 'audits' && canRunAudits && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <InventoryAuditTab />
+        </div>
+      )}
+
+      {viewingAssetImage && (
+        <div
+          role="presentation"
+          onClick={() => setViewingAssetImage(null)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/80 p-4"
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${viewingAssetImage.name} image`}
+            onClick={(event) => event.stopPropagation()}
+            className="relative max-h-[90vh] max-w-[90vw] rounded-xl bg-cornsilk p-3 shadow-2xl"
+          >
+            <button
+              type="button"
+              onClick={() => setViewingAssetImage(null)}
+              aria-label="Close image"
+              className="absolute right-2 top-2 rounded-full bg-evergreen/80 p-2 text-cornsilk hover:bg-evergreen"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={viewingAssetImage.url}
+              alt={`${viewingAssetImage.name} inventory`}
+              className="max-h-[calc(90vh-1.5rem)] max-w-[calc(90vw-1.5rem)] rounded-lg object-contain"
+            />
+          </section>
+        </div>
+      )}
+
+      {deletingAsset && (
+        <ConfirmationModal
+          title="Permanently delete asset?"
+          itemName={`${deletingAsset.name} (${deletingAsset.asset_tag || 'no tag assigned'})`}
+          description="This action cannot be undone."
+          note="Assets with linked history cannot be deleted. Return borrowed items before archiving them."
+          confirmLabel="Delete permanently"
+          confirmIcon={Trash2}
+          tone="danger"
+          onCancel={() => setDeletingAsset(null)}
+          onConfirm={() => deleteAsset(deletingAsset)}
         />
       )}
-      {assetTypeTab === 'audits' && canRunAudits && <InventoryAuditTab />}
+      {archivingAsset && (
+        <ConfirmationModal
+          title="Archive this asset?"
+          itemName={`${archivingAsset.name} (${archivingAsset.asset_tag || 'no tag assigned'})`}
+          description="This item will be removed from active inventory."
+          confirmLabel="Archive"
+          confirmIcon={Archive}
+          tone="primary"
+          onCancel={() => setArchivingAsset(null)}
+          onConfirm={() => archiveAsset(archivingAsset)}
+        />
+      )}
 
       {creatingAsset && (
         <AssetFormModal
+          activeAssets={assets}
           categories={categories}
           labs={scheduleLabs}
           mode="create"

@@ -10,23 +10,25 @@ export function AssetDetailPage({ asset, categoryName, onClose }) {
   if (!asset) return null
 
   const details = [
-    ['Asset tag', asset.asset_tag],
-    ['Serial number', asset.serial_number || '—'],
+    ['Asset Tag', asset.asset_tag || '—'],
+    ['Serial Number', asset.serial_number || '—'],
     ['Category', categoryName || '—'],
-    ['Brand / model', asset.brand_model || '—'],
-    ['MAC address', asset.mac_address || '—'],
-    ['Operating system', asset.operating_system || '—'],
+    ['Brand / Model', asset.brand_model || '—'],
+    ['Motherboard', asset.motherboard || '—'],
+    ['Video Card', asset.video_card || '—'],
+    ['MAC Address', asset.mac_address || '—'],
+    ['Operating System', asset.operating_system || '—'],
     ['Processor', asset.processor || '—'],
     ['RAM', asset.ram || '—'],
     ['Storage', asset.storage || '—'],
     ['Acquisition date', formatInventoryDate(asset.acquisition_date)],
     ['Acquisition cost', formatAcquisitionCost(asset.acquisition_cost)],
-    ['Assigned department', asset.assigned_department || '—'],
-    ['Last physical check', formatInventoryDate(asset.last_audited_at)],
+    ['Department', asset.assigned_department || '—'],
+    ['Last Physical Check', formatInventoryDate(asset.last_audited_at)],
     ['Status', getInventoryStatus(asset.status)],
     ['Condition', getInventoryCondition(asset.condition).replaceAll('_', ' ')],
-    ['Comments / remarks', asset.comments || '—'],
-    ['Lab deployment', asset.lab_room_id ?? '—'],
+    ['Comments / Remarks', asset.comments || '—'],
+    ['Lab Deployment', asset.lab_room_id ?? '—'],
     ['Station ID', asset.station_id ?? '—'],
     ['Specifications', asset.specs || '—'],
   ]
@@ -43,7 +45,7 @@ export function AssetDetailPage({ asset, categoryName, onClose }) {
         <div className="mb-5 flex items-start justify-between">
           <div>
             <h2 id="asset-detail-title" className="text-lg font-bold text-evergreen">{asset.name}</h2>
-            <p className="mt-1 text-sm text-hunter-green">{asset.asset_tag}</p>
+            <p className="mt-1 text-sm text-hunter-green">{asset.asset_tag || 'No tag assigned'}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close details" className="rounded-lg p-2 text-hunter-green hover:bg-palm-leaf/10">
             <X className="h-5 w-5" />

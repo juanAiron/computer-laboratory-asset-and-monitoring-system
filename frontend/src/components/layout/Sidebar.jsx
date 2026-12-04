@@ -18,27 +18,37 @@ import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
 import { ROLES } from '../../utils/roles'
 
+const HIDDEN_SIDEBAR_ROUTES = new Set(['/check-in', '/labs', '/scan', '/consumables'])
+
 export const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: Object.values(ROLES) },
   { to: '/check-in', label: 'PC Check-In', icon: QrCode, roles: [ROLES.STUDENT, ROLES.INSTRUCTOR, ROLES.CUSTODIAN, ROLES.TRIL_ADMIN] },
   { to: '/labs', label: 'Computer Labs', icon: Monitor, roles: Object.values(ROLES) },
-  { to: '/sessions', label: 'Lab Schedules', icon: ClipboardCheck, roles: Object.values(ROLES) },
+  { to: '/sessions', label: 'Lab Schedules', studentLabel: 'Reserve', icon: ClipboardCheck, roles: Object.values(ROLES) },
   { to: '/scan', label: 'Quick Scan', icon: ScanLine, roles: [ROLES.CUSTODIAN, ROLES.TRIL_ADMIN] },
   { to: '/assets', label: 'Inventory', icon: Server, roles: [ROLES.SUPER_ADMIN, ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
-  { to: '/loans', label: 'Borrowed', icon: HandHelping, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
-  { to: '/my-loans', label: 'My Borrowed Items', icon: HandHelping, roles: [ROLES.STUDENT, ROLES.INSTRUCTOR] },
+  { to: '/loans', label: 'Reservation', icon: HandHelping, roles: [ROLES.SUPER_ADMIN, ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
+  { to: '/my-loans', label: 'My Borrowed Items', studentLabel: 'Borrow Items', instructorLabel: 'Reservation', icon: HandHelping, roles: [ROLES.STUDENT, ROLES.INSTRUCTOR] },
   { to: '/consumables', label: 'Consumables', icon: Package, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
   { to: '/repairs', label: 'Repair Tickets', icon: Wrench, roles: Object.values(ROLES) },
   { to: '/reports', label: 'Reports & QR', icon: FileSpreadsheet, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
   { to: '/users', label: 'Users & Roster', icon: Users, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD] },
 ]
 
+export const STUDENT_NAV_ITEMS = [
+  NAV_ITEMS.find((item) => item.to === '/my-loans'),
+  { ...NAV_ITEMS.find((item) => item.to === '/sessions'), to: '/reserve' },
+].filter(Boolean)
+
 export function Sidebar({ collapsed = false, onToggle }) {
   const { user } = useAuth()
   const { t } = useTranslation()
-  const visibleItems = NAV_ITEMS.filter(
-    (item) => user?.role === ROLES.SUPER_ADMIN || item.roles.includes(user?.role),
-  )
+  const visibleItems = user?.role === ROLES.STUDENT
+    ? STUDENT_NAV_ITEMS
+    : NAV_ITEMS.filter(
+      (item) => !HIDDEN_SIDEBAR_ROUTES.has(item.to)
+        && (user?.role === ROLES.SUPER_ADMIN || item.roles.includes(user?.role)),
+    )
 
   return (
     <aside
@@ -81,36 +91,43 @@ export function Sidebar({ collapsed = false, onToggle }) {
           collapsed ? 'px-2' : 'px-3'
         }`}
       >
-        {visibleItems.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === '/'}
-            aria-label={t(label)}
-            title={collapsed ? t(label) : undefined}
-            className={({ isActive }) =>
-              `flex items-center overflow-hidden rounded-lg py-2 text-sm font-medium transition-all duration-300 ease-in-out ${
-                collapsed ? 'gap-0 px-6' : 'gap-3 px-3'
-              } ${
-                isActive
-                  ? 'bg-fern text-cornsilk shadow-sm'
-                  : 'text-cream/80 hover:bg-hunter-green/60 hover:text-cornsilk'
-              }`
-            }
-          >
-            <Icon className="h-4 w-4 shrink-0 text-lime-cream" />
-            <span
-              aria-hidden={collapsed}
-              className={`overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-300 ease-in-out ${
-                collapsed
-                  ? 'max-w-0 -translate-x-2 opacity-0'
-                  : 'max-w-48 translate-x-0 opacity-100'
-              }`}
+        {visibleItems.map(({ to, label, studentLabel, instructorLabel, icon: Icon }) => {
+          const itemLabel = user?.role === ROLES.STUDENT && studentLabel
+            ? studentLabel
+            : user?.role === ROLES.INSTRUCTOR && instructorLabel
+              ? instructorLabel
+              : label
+          return (
+            <NavLink
+              key={to}
+              to={to}
+              end={to === '/'}
+              aria-label={t(itemLabel)}
+              title={collapsed ? t(itemLabel) : undefined}
+              className={({ isActive }) =>
+                `flex items-center overflow-hidden rounded-lg py-2 text-sm font-medium transition-all duration-300 ease-in-out ${
+                  collapsed ? 'gap-0 px-6' : 'gap-3 px-3'
+                } ${
+                  isActive
+                    ? 'bg-fern text-cornsilk shadow-sm'
+                    : 'text-cream/80 hover:bg-hunter-green/60 hover:text-cornsilk'
+                }`
+              }
             >
-              {t(label)}
-            </span>
-          </NavLink>
-        ))}
+              <Icon className="h-4 w-4 shrink-0 text-lime-cream" />
+              <span
+                aria-hidden={collapsed}
+                className={`overflow-hidden whitespace-nowrap transition-[max-width,opacity,transform] duration-300 ease-in-out ${
+                  collapsed
+                    ? 'max-w-0 -translate-x-2 opacity-0'
+                    : 'max-w-48 translate-x-0 opacity-100'
+                }`}
+              >
+                {t(itemLabel)}
+              </span>
+            </NavLink>
+          )
+        })}
       </nav>
       <div className="flex shrink-0 justify-end border-t border-hunter-green/60 p-3">
         <button

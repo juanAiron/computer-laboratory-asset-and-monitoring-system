@@ -30,6 +30,7 @@
   --color-lime-cream: #ecf39e;
   --color-cream: #f5f7bf;
   --color-cornsilk: #f0ead2;
+  --color-page-background: color-mix(in srgb, var(--color-cornsilk) 64%, white);
 
   /* Custom Font Families */
   --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
@@ -41,7 +42,8 @@
 
 @layer base {
   body {
-    @apply bg-cornsilk/40 font-sans text-evergreen antialiased;
+    background-color: var(--color-page-background);
+    @apply font-sans text-evergreen antialiased;
   }
 
   h1,
@@ -238,37 +240,6 @@
   white-space: pre-line;
 }
 
-.floor-filter-toggle {
-  border: 0;
-  border-radius: 0.5rem;
-  flex: 0 0 auto;
-  padding: 0.375rem 0.75rem;
-  background: transparent;
-  color: var(--color-evergreen);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 220ms ease,
-    color 220ms ease;
-}
-
-.floor-filter-toggle:hover {
-  background-color: var(--color-lime-cream);
-}
-
-.floor-filter-toggle[aria-pressed="true"] {
-  background-color: rgb(144 169 85 / 25%);
-  color: var(--color-evergreen);
-}
-
-.floor-filter-toggle:focus-visible {
-  outline: 2px solid var(--color-hunter-green);
-  outline-offset: 2px;
-}
-
 .add-schedule-btn {
   display: flex;
   align-items: center;
@@ -311,14 +282,17 @@
   .schedule-day-btn__front,
   .schedule-day-btn__shadow,
   .raised-theme-button,
-  .floor-filter-toggle,
   .room-selector-btn {
     transition: none;
   }
 }
 
+:root[data-theme="dark"] {
+  --color-page-background: #132a13;
+}
+
 :root[data-theme="dark"] body {
-  background: #132a13;
+  background-color: var(--color-page-background);
   color: #f0ead2;
 }
 

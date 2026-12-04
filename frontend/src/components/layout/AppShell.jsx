@@ -3,7 +3,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, CircleUserRound, LogOut } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
-import { ROLE_LABELS } from '../../utils/roles'
+import { ROLE_LABELS, ROLES } from '../../utils/roles'
 import { getThemePreference } from '../../utils/theme'
 import { MobileNav } from './MobileNav'
 import { Sidebar } from './Sidebar'
@@ -11,7 +11,10 @@ import { Sidebar } from './Sidebar'
 const PAGE_HEADERS = {
   '/': { title: 'Dashboard', subtitle: 'Live Laboratory Overview' },
   '/sessions': { title: 'Lab Schedules', subtitle: 'Choose a classroom to view its schedule.' },
+  '/reserve': { title: 'Reserve', subtitle: 'Request a laboratory for your class or activity.' },
   '/assets': { title: 'Inventory', subtitle: 'Manage hardware assets, software, and subscriptions.' },
+  '/loans': { title: 'Reservation', subtitle: 'Review lab reservations and equipment requests.' },
+  '/my-loans': { title: 'Reservation', subtitle: 'Reserve a lab and request equipment.' },
   '/users': { title: 'Users & Roster', subtitle: 'Manage accounts and system access.' },
   '/profile': { title: 'Profile Settings', subtitle: 'Account information and preferences.' },
 }
@@ -24,7 +27,10 @@ export function AppShell() {
   const profileRef = useRef(null)
   const navigate = useNavigate()
   const location = useLocation()
-  const pageHeader = PAGE_HEADERS[location.pathname]
+  const pageHeader = location.pathname === '/my-loans' && user?.role === ROLES.STUDENT
+    ? { title: 'My Borrowed Items', subtitle: 'View your current and past borrowed items.' }
+    : PAGE_HEADERS[location.pathname]
+  const isInventoryPage = location.pathname === '/assets'
 
   useEffect(() => {
     const handlePointerDown = (event) => {
@@ -80,7 +86,7 @@ export function AppShell() {
       <button
         type="button"
         onClick={() => setProfileOpen((open) => !open)}
-        className="flex items-center gap-2 rounded-lg p-1.5 text-evergreen transition-colors hover:bg-palm-leaf/20"
+        className="flex items-center gap-2 rounded-lg p-1.5 text-cornsilk transition-colors hover:bg-white/10"
         aria-expanded={profileOpen}
         aria-haspopup="menu"
       >
@@ -134,17 +140,20 @@ export function AppShell() {
   )
 
   return (
-    <div className="flex min-h-screen bg-cornsilk/40">
+    <div
+      className={`flex bg-page-background ${isInventoryPage ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
+      style={{ '--app-sidebar-width': sidebarCollapsed ? '5rem' : '16rem' }}
+    >
       <Sidebar
         collapsed={sidebarCollapsed}
         onToggle={() => setSidebarCollapsed((collapsed) => !collapsed)}
       />
-      <div className="flex flex-1 flex-col pb-16 md:pb-0">
-        <header className="flex h-[72px] items-center justify-between border-b border-palm-leaf/30 bg-cornsilk px-4 md:px-8">
+      <div className="flex min-h-0 flex-1 flex-col pb-16 md:pb-0">
+        <header className="flex h-[72px] items-center justify-between border-b border-palm-leaf/30 bg-gradient-to-br from-evergreen via-hunter-green to-fern px-4 text-cornsilk md:px-8">
           {pageHeader ? (
             <div>
-              <p className="text-xl font-bold leading-tight text-evergreen">{t(pageHeader.title)}</p>
-              <p className="mt-0.5 text-xs text-hunter-green">{t(pageHeader.subtitle)}</p>
+              <p className="text-xl font-bold leading-tight text-white">{t(pageHeader.title)}</p>
+              <p className="mt-0.5 text-xs text-white/80">{t(pageHeader.subtitle)}</p>
             </div>
           ) : (
             <div />
@@ -152,7 +161,7 @@ export function AppShell() {
           {profileMenu}
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 md:p-8">
+        <main className={`mx-auto w-full max-w-7xl flex-1 p-4 md:p-8 ${isInventoryPage ? 'min-h-0 overflow-hidden' : ''}`}>
           <Outlet />
         </main>
       </div>

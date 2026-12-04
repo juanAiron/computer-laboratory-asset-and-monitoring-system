@@ -263,7 +263,7 @@ export function InventoryAuditTab() {
                 <tbody className="divide-y divide-palm-leaf/15">
                   {selectedCount.items.map((item) => (
                     <tr key={item.id}>
-                      <td className="px-4 py-3 font-semibold text-evergreen">{item.asset_tag}</td>
+                      <td className="px-4 py-3 font-semibold text-evergreen">{item.asset_tag || '—'}</td>
                       <td className="px-4 py-3 text-evergreen">{item.asset_name}</td>
                       <td className="px-4 py-3 capitalize text-evergreen">{item.status}</td>
                       <td className="px-4 py-3 text-hunter-green">{formatDate(item.scanned_at)}</td>

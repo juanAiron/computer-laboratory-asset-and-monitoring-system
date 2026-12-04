@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  CalendarClock,
+  Archive,
   Check,
-  CircleAlert,
-  FileStack,
   Pencil,
   Plus,
   Search,
   Trash2,
-  UsersRound,
   X,
 } from 'lucide-react'
 import api from '../../api/client'
 import { SoftwareAssetFormModal } from './SoftwareAssetFormModal'
+import { ConfirmationModal } from './ConfirmationModal'
 import { InventorySummaryCards } from './InventorySummaryCards'
 
 function getErrorMessage(error, fallback) {
@@ -45,6 +43,7 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
   const [notice, setNotice] = useState('')
   const [search, setSearch] = useState('')
   const [editingAsset, setEditingAsset] = useState(null)
+  const [archivingAsset, setArchivingAsset] = useState(null)
   const [creating, setCreating] = useState(false)
 
   const loadSoftware = useCallback(async () => {
@@ -96,7 +95,6 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
       label: 'Software records',
       value: softwareAssets.length,
       detail: 'Licenses and subscriptions',
-      icon: FileStack,
     },
     {
       label: 'Active / trial seats',
@@ -104,7 +102,6 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
         .filter((asset) => ['active', 'trial'].includes(asset.status))
         .reduce((total, asset) => total + asset.license_count, 0),
       detail: 'Seats with active or trial status',
-      icon: UsersRound,
     },
     {
       label: 'Renewal due soon',
@@ -119,7 +116,6 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
         )
       )).length,
       detail: 'Marked due or renewal/expiry within 30 days',
-      icon: CalendarClock,
     },
     {
       label: 'Expired',
@@ -128,7 +124,6 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
         || (asset.status !== 'cancelled' && asset.expiry_date && asset.expiry_date < today)
       )).length,
       detail: 'Marked expired or past expiry date',
-      icon: CircleAlert,
     },
   ]
 
@@ -155,7 +150,7 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
   }
 
   const archiveSoftwareAsset = async (asset) => {
-    if (!window.confirm(`Archive ${asset.product_name} from active inventory?`)) return
+    setArchivingAsset(null)
     setError('')
     setNotice('')
     try {
@@ -264,9 +259,18 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
                         {asset.annual_cost == null ? '—' : `${asset.currency_code} ${Number(asset.annual_cost).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="rounded-full bg-palm-leaf/15 px-2.5 py-1 text-xs font-semibold capitalize text-evergreen">
-                          {asset.status.replaceAll('_', ' ')}
-                        </span>
+                        {asset.status === 'active' ? (
+                          <span
+                            role="img"
+                            aria-label="Active"
+                            title="Active"
+                            className="inline-block h-3 w-3 rounded-full bg-emerald-700"
+                          />
+                        ) : (
+                          <span className="rounded-full bg-palm-leaf/15 px-2.5 py-1 text-xs font-semibold capitalize text-evergreen">
+                            {asset.status.replaceAll('_', ' ')}
+                          </span>
+                        )}
                       </td>
                       {(isSuperAdmin || isCustodian) && (
                         <td className="px-4 py-3">
@@ -280,7 +284,7 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
                             </button>
                             <button
                               type="button"
-                              onClick={() => archiveSoftwareAsset(asset)}
+                              onClick={() => setArchivingAsset(asset)}
                               className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" /> Archive
@@ -354,6 +358,18 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
             setEditingAsset(null)
           }}
           onSubmit={submit}
+        />
+      )}
+      {archivingAsset && (
+        <ConfirmationModal
+          title="Archive this software asset?"
+          itemName={archivingAsset.product_name}
+          description="This item will be removed from active inventory."
+          confirmLabel="Archive"
+          confirmIcon={Archive}
+          tone="primary"
+          onCancel={() => setArchivingAsset(null)}
+          onConfirm={() => archiveSoftwareAsset(archivingAsset)}
         />
       )}
     </div>

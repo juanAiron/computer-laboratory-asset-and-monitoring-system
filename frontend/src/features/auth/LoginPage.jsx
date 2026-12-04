@@ -199,37 +199,30 @@ export function LoginPage() {
       const normalizedName = fullName.trim().replace(/\s+/g, ' ')
       if (normalizedName.length < 2 || normalizedName.length > 100) {
         setFieldErrors({ fullName: 'Full name must be between 2 and 100 characters.' })
-        setError('Full name must be between 2 and 100 characters.')
         return
       }
       if ((normalizedName.match(/[A-Za-z]/g) || []).length < 2 || /\d/.test(normalizedName)) {
         setFieldErrors({ fullName: 'Enter a valid full name without numbers.' })
-        setError('Enter a valid full name without numbers.')
         return
       }
       if (!/^\d{7}$/.test(idNumber.trim())) {
         setFieldErrors({ idNumber: 'Student ID number must be exactly 7 digits.' })
-        setError('Student ID number must be exactly 7 digits.')
         return
       }
       if (password !== confirmPassword) {
         setFieldErrors({ confirmPassword: 'Passwords do not match.' })
-        setError('Passwords do not match.')
         return
       }
       if (!PASSWORD_RULES.every((rule) => rule.test(password))) {
         setShowPasswordRules(true)
         setFieldErrors({ password: 'Password does not meet all requirements.' })
-        setError('Password must contain 10 characters, uppercase, lowercase, number, and symbol.')
         return
       }
     } else if (!identifierValueIsValid(email)) {
       setFieldErrors({ identifier: 'Enter a valid 7-digit ID number or email address.' })
-      setError('Enter a valid 7-digit ID number or email address.')
       return
     } else if (!password) {
       setFieldErrors({ password: 'Please enter your password.' })
-      setError('Please enter your password.')
       return
     }
 

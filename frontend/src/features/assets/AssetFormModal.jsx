@@ -1,12 +1,14 @@
-import { useState } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ImagePlus, X } from 'lucide-react'
+import { InventorySelect, InventoryStatusSelect } from './InventorySelect'
+import { isSupportedAssetImage, MAX_ASSET_IMAGE_BYTES } from './assetImageUpload'
 import {
   getInventoryCondition,
   getInventoryStatus,
   getStoredAssetStatus,
-  formatLabRoomName,
+  formatLabDeploymentName,
+  formatInventoryCategoryOption,
   INVENTORY_CONDITION_OPTIONS,
-  INVENTORY_STATUS_OPTIONS,
 } from './inventoryFormatters'
 
 const EMPTY_FORM = {
@@ -14,13 +16,15 @@ const EMPTY_FORM = {
   serial_number: '',
   name: '',
   brand_model: '',
+  motherboard: '',
+  video_card: '',
   mac_address: '',
   operating_system: '',
   processor: '',
   ram: '',
   storage: '',
   acquisition_date: '',
-  acquisition_cost: '',
+  last_audited_at: '',
   assigned_department: '',
   comments: '',
   category_id: '',
@@ -28,6 +32,27 @@ const EMPTY_FORM = {
   status: 'available',
   condition: 'working',
   reason: '',
+}
+
+const TECHNICAL_SPEC_FIELDS = [
+  'brand_model',
+  'mac_address',
+  'operating_system',
+  'processor',
+  'motherboard',
+  'video_card',
+  'ram',
+  'storage',
+]
+
+const CATEGORY_SPECIFICATION_FIELDS = {
+  Computers: TECHNICAL_SPEC_FIELDS,
+  'Monitors & Displays': ['brand_model'],
+  Peripherals: ['brand_model'],
+  Networking: ['brand_model', 'mac_address', 'operating_system', 'processor', 'ram', 'storage'],
+  'Audio/Visual': ['brand_model', 'mac_address', 'operating_system'],
+  'Components & Parts': ['brand_model', 'processor', 'motherboard', 'video_card', 'ram', 'storage'],
+  'Cables & Adapters': ['brand_model'],
 }
 
 function nullableText(value) {
@@ -38,8 +63,13 @@ function nullableNumber(value) {
   return value === '' ? null : Number(value)
 }
 
+function normalizeIdentifier(value) {
+  return value?.trim().toLowerCase() || ''
+}
+
 export function AssetFormModal({
   asset,
+  activeAssets = [],
   categories,
   labs,
   mode,
@@ -47,19 +77,24 @@ export function AssetFormModal({
   onClose,
   onSubmit,
 }) {
+  const [imageFile, setImageFile] = useState(null)
+  const [imageError, setImageError] = useState('')
+  const [imagePreview, setImagePreview] = useState('')
   const [form, setForm] = useState({
     ...EMPTY_FORM,
     ...asset,
     asset_tag: asset?.asset_tag || '',
     serial_number: asset?.serial_number || '',
     brand_model: asset?.brand_model || '',
+    motherboard: asset?.motherboard || '',
+    video_card: asset?.video_card || '',
     mac_address: asset?.mac_address || '',
     operating_system: asset?.operating_system || '',
     processor: asset?.processor || '',
     ram: asset?.ram || '',
     storage: asset?.storage || '',
     acquisition_date: asset?.acquisition_date || '',
-    acquisition_cost: asset?.acquisition_cost == null ? '' : String(asset.acquisition_cost),
+    last_audited_at: asset?.last_audited_at?.slice(0, 10) || '',
     assigned_department: asset?.assigned_department || '',
     comments: asset?.comments || '',
     category_id: asset?.category_id == null ? '' : String(asset.category_id),
@@ -67,28 +102,84 @@ export function AssetFormModal({
     status: getInventoryStatus(asset?.status),
     condition: getInventoryCondition(asset?.condition),
   })
+  const selectedCategory = categories.find((category) => String(category.id) === form.category_id)
+  const applicableSpecificationFields = CATEGORY_SPECIFICATION_FIELDS[selectedCategory?.name]
+  const isSpecificationFieldDisabled = (field) => (
+    mode === 'create'
+    && applicableSpecificationFields
+    && !applicableSpecificationFields.includes(field)
+  )
+
+  useEffect(() => {
+    if (!imageFile) {
+      setImagePreview('')
+      return undefined
+    }
+
+    const previewUrl = URL.createObjectURL(imageFile)
+    setImagePreview(previewUrl)
+    return () => URL.revokeObjectURL(previewUrl)
+  }, [imageFile])
+
+  const duplicateIdentifiers = mode === 'create'
+    ? [
+      ['asset_tag', 'Tag Number', form.asset_tag],
+      ['name', 'Asset name', form.name],
+      ['serial_number', 'Serial Number', form.serial_number],
+      ['mac_address', 'MAC address', form.mac_address],
+    ].filter(([field, , value]) => {
+      const normalizedValue = normalizeIdentifier(value)
+      return normalizedValue && activeAssets.some(
+        (activeAsset) => normalizeIdentifier(activeAsset[field]) === normalizedValue,
+      )
+    }).map(([, label]) => label)
+    : []
 
   const change = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
   }
 
+  const changeCategory = (event) => {
+    const categoryId = event.target.value
+    const categoryName = categories.find((category) => String(category.id) === categoryId)?.name
+    const applicableFields = CATEGORY_SPECIFICATION_FIELDS[categoryName]
+    setForm((current) => ({
+      ...current,
+      category_id: categoryId,
+      ...(mode === 'create' && applicableFields
+        ? Object.fromEntries(
+          TECHNICAL_SPEC_FIELDS
+            .filter((field) => !applicableFields.includes(field))
+            .map((field) => [field, '']),
+        )
+        : {}),
+    }))
+  }
+
   const submit = (event) => {
     event.preventDefault()
+    if (duplicateIdentifiers.length > 0) return
     const values = {
-      ...(mode === 'create' ? { asset_tag: form.asset_tag.trim().toUpperCase() } : {}),
+      ...(mode === 'create' ? { asset_tag: nullableText(form.asset_tag)?.toUpperCase() || null } : {}),
       serial_number: nullableText(form.serial_number),
       name: form.name.trim(),
       brand_model: nullableText(form.brand_model),
+      motherboard: nullableText(form.motherboard),
+      video_card: nullableText(form.video_card),
       mac_address: nullableText(form.mac_address),
       operating_system: nullableText(form.operating_system),
       processor: nullableText(form.processor),
       ram: nullableText(form.ram),
       storage: nullableText(form.storage),
       acquisition_date: form.acquisition_date || null,
-      acquisition_cost: nullableNumber(form.acquisition_cost),
+      ...(mode !== 'create' && {
+        last_audited_at: form.last_audited_at
+          ? `${form.last_audited_at}T00:00:00Z`
+          : null,
+      }),
       assigned_department: nullableText(form.assigned_department),
       comments: nullableText(form.comments),
-      category_id: Number(form.category_id),
+      category_id: nullableNumber(form.category_id),
       lab_room_id: nullableNumber(form.lab_room_id),
       status: getStoredAssetStatus(form.status, asset?.status),
       condition: form.condition,
@@ -97,25 +188,39 @@ export function AssetFormModal({
       ? values
       : Object.fromEntries(
         Object.entries(values).filter(([key, value]) => {
-          const existing = key === 'acquisition_cost'
-            ? (asset[key] == null ? null : Number(asset[key]))
+          const existing = key === 'last_audited_at'
+            ? (asset[key]?.slice(0, 10) || null)
             : (asset[key] == null ? null : asset[key])
           return value !== existing
         }),
       )
     if (mode !== 'create' && Object.keys(changes).length === 0) return
-    onSubmit(changes, form.reason.trim())
+    onSubmit(changes, form.reason.trim(), imageFile)
+  }
+
+  const selectImage = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!isSupportedAssetImage(file)) {
+      setImageFile(null)
+      setImageError(`Choose a JPG, PNG, or WebP image up to ${MAX_ASSET_IMAGE_BYTES / 1024 / 1024} MB.`)
+      return
+    }
+    setImageError('')
+    setImageFile(file)
   }
 
   const inputClass =
-    'mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen'
+    'mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-normal text-evergreen disabled:cursor-not-allowed disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400'
+  const selectClass = inputClass.replace('mt-1 ', '')
   const labelClass = 'block text-xs font-semibold text-evergreen'
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-evergreen/50 p-4">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]">
       <form
         onSubmit={submit}
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-palm-leaf/30 bg-cornsilk p-5 shadow-2xl"
+        className="max-h-[90vh] w-full max-w-7xl overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl"
       >
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
@@ -123,7 +228,7 @@ export function AssetFormModal({
               {mode === 'create' ? 'Add hardware asset' : mode === 'request' ? 'Request inventory change' : 'Edit inventory item'}
             </h2>
             <p className="mt-1 text-sm text-hunter-green">
-              {asset ? `${asset.asset_tag} · ${asset.name}` : 'Register a new hardware item'}
+              {asset ? `${asset.asset_tag || 'No tag assigned'} · ${asset.name}` : 'Register a new hardware item'}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-hunter-green hover:bg-palm-leaf/10">
@@ -131,100 +236,182 @@ export function AssetFormModal({
           </button>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          {mode === 'create' && (
-            <label className={labelClass}>
-              Organization tag number
-              <input name="asset_tag" value={form.asset_tag} onChange={change} maxLength={60} required className={inputClass} />
-            </label>
-          )}
-          <label className={labelClass}>
-            Asset name
-            <input name="name" value={form.name} onChange={change} required className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Serial number
-            <input name="serial_number" value={form.serial_number} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Brand / model
-            <input name="brand_model" value={form.brand_model} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            MAC address
-            <input name="mac_address" value={form.mac_address} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Operating system
-            <input name="operating_system" value={form.operating_system} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Processor
-            <input name="processor" value={form.processor} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            RAM
-            <input name="ram" value={form.ram} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Storage
-            <input name="storage" value={form.storage} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Acquisition date
-            <input name="acquisition_date" type="date" value={form.acquisition_date} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            COST
-            <input name="acquisition_cost" type="number" min="0" step="0.01" value={form.acquisition_cost} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Assigned department
-            <input name="assigned_department" value={form.assigned_department} onChange={change} className={inputClass} />
-          </label>
-          <label className={labelClass}>
-            Category
-            <select name="category_id" value={form.category_id} onChange={change} required className={inputClass}>
-              <option value="" disabled>Select a category</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>{category.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClass}>
-            Lab deployment
-            <select name="lab_room_id" value={form.lab_room_id} onChange={change} className={inputClass}>
-              <option value="">No lab deployment</option>
-              {labs.map((lab) => (
-                <option key={lab.id} value={lab.id}>{formatLabRoomName(lab)}</option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClass}>
-            Status
-            <select name="status" value={form.status} onChange={change} className={inputClass}>
-              {INVENTORY_STATUS_OPTIONS.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
-          <label className={labelClass}>
-            Condition
-            <select name="condition" value={form.condition} onChange={change} className={inputClass}>
-              {INVENTORY_CONDITION_OPTIONS.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
-          <label className={`${labelClass} sm:col-span-2`}>
-            Comments / remarks
-            <textarea name="comments" value={form.comments} onChange={change} rows={3} className={inputClass} />
-          </label>
-          {mode === 'request' && (
-            <label className={`${labelClass} sm:col-span-2`}>
-              Reason for the requested change
-              <textarea name="reason" value={form.reason} onChange={change} rows={3} required className={inputClass} />
-            </label>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-stretch">
+          <section className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-4 lg:h-full">
+            <h3 className="mb-3 border-b border-palm-leaf/20 pb-2 text-sm font-bold text-evergreen">Basic Information</h3>
+            <div className="mb-4">
+              <input
+                id="asset-image-upload"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={selectImage}
+                className="sr-only"
+              />
+              <button
+                type="button"
+                onClick={() => document.getElementById('asset-image-upload')?.click()}
+                className="flex h-48 w-full items-center justify-center overflow-hidden rounded-lg border border-dashed border-gray-300 bg-white text-hunter-green hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-hunter-green"
+              >
+                {imagePreview ? (
+                  <img src={imagePreview} alt="Inventory image preview" className="h-full w-full object-contain" />
+                ) : (
+                  <span className="flex flex-col items-center gap-2 text-sm">
+                    <ImagePlus className="h-8 w-8" />
+                    Choose inventory image
+                  </span>
+                )}
+              </button>
+              {imageFile && <p className="mt-1 truncate text-xs text-hunter-green">{imageFile.name}</p>}
+              {imageError && <p role="alert" className="mt-1 text-xs text-red-700">{imageError}</p>}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {mode === 'create' && (
+                <label className={labelClass}>
+                  Tag Number
+                  <input name="asset_tag" value={form.asset_tag} onChange={change} maxLength={60} className={inputClass} />
+                </label>
+              )}
+              <label className={labelClass}>
+                Asset name
+                <input name="name" value={form.name} onChange={change} required className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                Serial Number
+                <input name="serial_number" value={form.serial_number} onChange={change} required={mode === 'create'} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                MAC Address
+                <input
+                  name="mac_address"
+                  value={form.mac_address}
+                  onChange={change}
+                  disabled={isSpecificationFieldDisabled('mac_address')}
+                  className={inputClass}
+                />
+              </label>
+              <label className={labelClass}>
+                Category
+                <InventorySelect
+                  name="category_id"
+                  value={form.category_id}
+                  onChange={changeCategory}
+                  className={selectClass}
+                  wrapperClassName="mt-1"
+                >
+                  <option value="">No category</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>{formatInventoryCategoryOption(category)}</option>
+                  ))}
+                </InventorySelect>
+              </label>
+              <label className={labelClass}>
+                Acquisition date
+                <input name="acquisition_date" type="date" value={form.acquisition_date} onChange={change} required={mode === 'create'} className={inputClass} />
+              </label>
+            </div>
+          </section>
+
+          <section className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-4 lg:h-full">
+            <h3 className="mb-3 border-b border-palm-leaf/20 pb-2 text-sm font-bold text-evergreen">Specifications</h3>
+            <div className="grid gap-4">
+              <label className={labelClass}>
+                Brand / Model
+                <input name="brand_model" value={form.brand_model} onChange={change} disabled={isSpecificationFieldDisabled('brand_model')} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                Processor
+                <input name="processor" value={form.processor} onChange={change} disabled={isSpecificationFieldDisabled('processor')} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                Motherboard
+                <input name="motherboard" value={form.motherboard} onChange={change} disabled={isSpecificationFieldDisabled('motherboard')} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                Video Card
+                <input name="video_card" value={form.video_card} onChange={change} disabled={isSpecificationFieldDisabled('video_card')} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                Storage
+                <input name="storage" value={form.storage} onChange={change} disabled={isSpecificationFieldDisabled('storage')} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                Operating System
+                <input name="operating_system" value={form.operating_system} onChange={change} disabled={isSpecificationFieldDisabled('operating_system')} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                RAM
+                <input name="ram" value={form.ram} onChange={change} disabled={isSpecificationFieldDisabled('ram')} className={inputClass} />
+              </label>
+            </div>
+          </section>
+
+          <section className="min-w-0 rounded-xl border border-gray-200 bg-gray-50 p-4 lg:h-full">
+            <h3 className="mb-3 border-b border-palm-leaf/20 pb-2 text-sm font-bold text-evergreen">Assignment &amp; Status</h3>
+            <div className="grid gap-4">
+              <label className={labelClass}>
+                Department
+                <input name="assigned_department" value={form.assigned_department} onChange={change} className={inputClass} />
+              </label>
+              <label className={labelClass}>
+                Lab Deployment
+                <InventorySelect
+                  name="lab_room_id"
+                  value={form.lab_room_id}
+                  onChange={change}
+                  className={selectClass}
+                  wrapperClassName="mt-1"
+                >
+                  <option value="">No lab deployment</option>
+                  {labs.map((lab) => (
+                    <option key={lab.id} value={lab.id}>{formatLabDeploymentName(lab)}</option>
+                  ))}
+                </InventorySelect>
+              </label>
+              <label className={labelClass}>
+                Status
+                <InventoryStatusSelect
+                  value={form.status}
+                  onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}
+                  className={selectClass}
+                  wrapperClassName="mt-1"
+                />
+              </label>
+              <label className={labelClass}>
+                Condition
+                <InventorySelect
+                  name="condition"
+                  value={form.condition}
+                  onChange={change}
+                  className={selectClass}
+                  wrapperClassName="mt-1"
+                >
+                  {INVENTORY_CONDITION_OPTIONS.map(({ value, label }) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </InventorySelect>
+              </label>
+              {mode !== 'create' && (
+                <label className={labelClass}>
+                  Last Physical Check
+                  <input name="last_audited_at" type="date" value={form.last_audited_at} onChange={change} className={inputClass} />
+                </label>
+              )}
+              <label className={labelClass}>
+                Comments / Remarks
+                <textarea name="comments" value={form.comments} onChange={change} rows={3} className={inputClass} />
+              </label>
+              {mode === 'request' && (
+                <label className={labelClass}>
+                  Reason for the requested change
+                  <textarea name="reason" value={form.reason} onChange={change} rows={3} required className={inputClass} />
+                </label>
+              )}
+            </div>
+          </section>
+          {duplicateIdentifiers.length > 0 && (
+            <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 lg:col-span-3">
+              These details already exist in active inventory: {duplicateIdentifiers.join(', ')}.
+            </p>
           )}
         </div>
         <div className="mt-6 flex justify-end gap-3">
@@ -233,7 +420,7 @@ export function AssetFormModal({
           </button>
           <button
             type="submit"
-            disabled={saving || (mode === 'request' && !form.reason.trim())}
+            disabled={saving || duplicateIdentifiers.length > 0 || (mode === 'request' && !form.reason.trim())}
             className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? 'Saving…' : mode === 'request' ? 'Send for approval' : mode === 'create' ? 'Add item' : 'Save changes'}
