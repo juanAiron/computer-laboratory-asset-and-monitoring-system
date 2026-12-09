@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
   ChevronDown,
-  Clock3,
   Pencil,
   Plus,
   Trash2,
@@ -12,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import api from "../../api/client";
+import { TimePicker } from "../../components/ui/TimePicker";
 import { InstructorAvatar } from "../instructors/InstructorAvatar";
 import { useAuth } from "../../hooks/useAuth";
 import { useTranslation } from "../../utils/i18n";
@@ -46,6 +46,7 @@ function toScheduleRoom(lab) {
   const compactLabel = buttonLabel.length > 8;
 
   return {
+    id: lab.id,
     code: lab.code,
     buttonLabel: compactLabel ? buttonLabel.replace(/\s+/g, "\n") : buttonLabel,
     compactLabel,
@@ -127,169 +128,6 @@ function formatInstructorName(name) {
   return `${initials} ${surname}`;
 }
 
-const TIME_OPTIONS = Array.from(
-  {
-    length:
-      (DEFAULT_DAY_END - DEFAULT_DAY_START) / HALF_HOUR_MINUTES + 1,
-  },
-  (_, index) => {
-    const minutes = DEFAULT_DAY_START + index * HALF_HOUR_MINUTES;
-    const hours = Math.floor(minutes / 60);
-    return {
-      value: `${String(hours).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`,
-      label: formatTimeFromMinutes(minutes),
-    };
-  },
-);
-
-function ScheduleTimePicker({ id, label, value, onChange }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [menuPosition, setMenuPosition] = useState(null);
-  const containerRef = useRef(null);
-  const menuRef = useRef(null);
-  const triggerRef = useRef(null);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handlePointerDown = (event) => {
-      if (
-        !containerRef.current?.contains(event.target) &&
-        !menuRef.current?.contains(event.target)
-      ) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, [isOpen]);
-
-  useLayoutEffect(() => {
-    if (!isOpen) {
-      setMenuPosition(null);
-      return undefined;
-    }
-
-    const updateMenuPosition = () => {
-      const trigger = triggerRef.current;
-      if (!trigger) return;
-
-      const rect = trigger.getBoundingClientRect();
-      const viewportPadding = 8;
-      const gap = 4;
-      const maxMenuHeight = 240;
-      const spaceBelow = Math.max(
-        0,
-        window.innerHeight - rect.bottom - viewportPadding - gap,
-      );
-      const spaceAbove = Math.max(0, rect.top - viewportPadding - gap);
-      const placeAbove = spaceBelow < maxMenuHeight && spaceAbove > spaceBelow;
-      const availableHeight = placeAbove ? spaceAbove : spaceBelow;
-      const width = Math.min(
-        rect.width,
-        window.innerWidth - viewportPadding * 2,
-      );
-      const left = Math.max(
-        viewportPadding,
-        Math.min(
-          rect.left,
-          window.innerWidth - width - viewportPadding,
-        ),
-      );
-
-      setMenuPosition({
-        left,
-        width,
-        maxHeight: Math.min(maxMenuHeight, availableHeight),
-        top: placeAbove ? undefined : rect.bottom + gap,
-        bottom: placeAbove
-          ? window.innerHeight - rect.top + gap
-          : undefined,
-      });
-    };
-
-    updateMenuPosition();
-    window.addEventListener("resize", updateMenuPosition);
-    document.addEventListener("scroll", updateMenuPosition, true);
-    return () => {
-      window.removeEventListener("resize", updateMenuPosition);
-      document.removeEventListener("scroll", updateMenuPosition, true);
-    };
-  }, [isOpen]);
-
-  const handleKeyDown = (event) => {
-    if (event.key === "Escape" && isOpen) {
-      event.stopPropagation();
-      setIsOpen(false);
-      triggerRef.current?.focus();
-    }
-  };
-
-  return (
-    <div
-      ref={containerRef}
-      className="relative mt-1"
-      onKeyDown={handleKeyDown}
-    >
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label={`${label}: ${formatTime(value)}`}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        aria-controls={`${id}-options`}
-        onClick={() => setIsOpen((open) => !open)}
-        className="flex w-full items-center justify-between rounded-lg border border-palm-leaf/50 bg-white px-3 py-2 text-left text-sm font-normal text-evergreen hover:border-fern focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fern"
-      >
-        {formatTime(value)}
-        <Clock3 className="h-4 w-4 text-hunter-green" aria-hidden="true" />
-      </button>
-      {isOpen &&
-        menuPosition &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={`${id}-options`}
-            role="dialog"
-            aria-label={`${label} options`}
-            onKeyDown={handleKeyDown}
-            style={{
-              position: "fixed",
-              left: menuPosition.left,
-              top: menuPosition.top,
-              bottom: menuPosition.bottom,
-              width: menuPosition.width,
-              maxHeight: menuPosition.maxHeight,
-            }}
-            className="z-[80] overflow-y-auto rounded-lg border border-palm-leaf/40 bg-white p-2 shadow-xl"
-          >
-            <div className="grid grid-cols-1 gap-1">
-              {TIME_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={value === option.value}
-                  onClick={() => {
-                    onChange(option.value);
-                    setIsOpen(false);
-                    triggerRef.current?.focus();
-                  }}
-                  className={`rounded-md px-2 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fern ${
-                    value === option.value
-                      ? "bg-fern font-semibold text-white"
-                      : "text-evergreen hover:bg-lime-cream"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          </div>,
-          document.body,
-        )}
-    </div>
-  );
-}
-
 function InstructorPicker({
   instructors,
   value,
@@ -305,6 +143,7 @@ function InstructorPicker({
   const [activeIndex, setActiveIndex] = useState(-1);
   const [menuPosition, setMenuPosition] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isInvalid, setIsInvalid] = useState(false);
   const containerRef = useRef(null);
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
@@ -402,7 +241,14 @@ function InstructorPicker({
 
   const selectInstructor = (instructor) => {
     onChange(String(instructor.id));
+    setIsInvalid(false);
     closeMenu(true);
+  };
+  const openOnInvalid = (event) => {
+    event.preventDefault();
+    setIsInvalid(true);
+    setIsOpen(true);
+    requestAnimationFrame(() => triggerRef.current?.focus());
   };
 
   const handleKeyDown = (event) => {
@@ -464,6 +310,24 @@ function InstructorPicker({
       className="relative mt-1"
       onKeyDown={handleKeyDown}
     >
+      <select
+        className="theme-dropdown-native"
+        value={value || ""}
+        required
+        disabled={disabled}
+        title="Select an active instructor."
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={() => {}}
+        onInvalid={openOnInvalid}
+      >
+        <option value="">Select an active instructor</option>
+        {instructors.map((instructor) => (
+          <option key={instructor.id} value={String(instructor.id)}>
+            {instructor.full_name}
+          </option>
+        ))}
+      </select>
       <input
         ref={triggerRef}
         type="text"
@@ -472,6 +336,8 @@ function InstructorPicker({
         aria-label={searchLabel}
         aria-autocomplete="list"
         aria-expanded={isOpen}
+        aria-required="true"
+        aria-invalid={isInvalid || undefined}
         aria-controls="schedule-instructor-options"
         aria-activedescendant={
           isOpen && activeIndex >= 0
@@ -557,11 +423,16 @@ function InstructorPicker({
           </div>,
           document.body,
         )}
+      {isInvalid && (
+        <p role="alert" className="mt-1 text-xs font-medium text-red-700">
+          Select an active instructor before saving.
+        </p>
+      )}
     </div>
   );
 }
 
-export function ClassSessionsPage() {
+export function ClassSessionsPage({ inModal = false } = {}) {
   const { user } = useAuth();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -583,6 +454,8 @@ export function ClassSessionsPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errorMessage, setErrorMessage] = useState("");
   const [roomErrorMessage, setRoomErrorMessage] = useState("");
+  const [roomToDelete, setRoomToDelete] = useState(null);
+  const [roomDeleteError, setRoomDeleteError] = useState("");
   const [codeFieldsTouched, setCodeFieldsTouched] = useState({
     class_code: false,
     course_number: false,
@@ -690,6 +563,27 @@ export function ClassSessionsPage() {
     },
   });
 
+  const deleteRoomMutation = useMutation({
+    mutationFn: async (room) => api.delete(`/labs/${room.id}`),
+    onSuccess: async (_, room) => {
+      if (selectedRoom === room.code) {
+        setSelectedRoom(null);
+        setFormOpen(false);
+        setEditingSchedule(null);
+        setViewingSchedule(null);
+      }
+      setRoomToDelete(null);
+      setRoomDeleteError("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["labs"] }),
+        queryClient.invalidateQueries({ queryKey: ["class-schedules"] }),
+      ]);
+    },
+    onError: (error) => {
+      setRoomDeleteError(getErrorMessage(error, t("Unable to delete room.")));
+    },
+  });
+
   const handleAddRoom = (event) => {
     event.preventDefault();
     addRoomMutation.mutate({
@@ -778,6 +672,13 @@ export function ClassSessionsPage() {
     event.preventDefault();
     if (!selectedRoom) return;
     setErrorMessage("");
+    if (
+      getMinutesFromTime(form.end_time) <=
+      getMinutesFromTime(form.start_time)
+    ) {
+      setErrorMessage("End time must be later than start time.");
+      return;
+    }
     if (!form.instructor_id) {
       setErrorMessage("Select an active instructor account");
       return;
@@ -879,90 +780,8 @@ export function ClassSessionsPage() {
 
   return (
     <div>
-      <div className="sticky top-0 z-30 -mx-4 bg-page-background px-4 py-2 md:-mx-8 md:px-8">
+      <div className={`sticky top-0 z-30 -mx-4 px-4 py-2 md:-mx-8 md:px-8 ${inModal ? "bg-white" : "bg-page-background"}`}>
         <div className="mx-auto w-full max-w-7xl px-3 py-2">
-          {isSuperAdmin && (
-            <div className="mb-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setRoomFormOpen((isOpen) => !isOpen);
-                  setRoomErrorMessage("");
-                }}
-                className="rounded-lg bg-hunter-green px-3 py-1.5 text-xs font-semibold text-white hover:bg-evergreen"
-              >
-                {roomFormOpen ? t("Cancel") : t("Add room")}
-              </button>
-            </div>
-          )}
-          {isSuperAdmin && roomFormOpen && (
-            <form
-              onSubmit={handleAddRoom}
-              className="mb-3 grid gap-2 rounded-lg border border-palm-leaf/20 bg-cornsilk/40 p-3 sm:grid-cols-2"
-            >
-              <label className="text-xs font-semibold text-evergreen">
-                {t("Room code")}
-                <input
-                  value={newRoom.code}
-                  onChange={(event) =>
-                    setNewRoom((current) => ({
-                      ...current,
-                      code: event.target.value.toUpperCase(),
-                    }))
-                  }
-                  pattern="D[0-9]{3}(-[A-Z0-9]{1,6})?"
-                  maxLength={10}
-                  placeholder="D429"
-                  required
-                  className="mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen"
-                />
-              </label>
-              <label className="text-xs font-semibold text-evergreen">
-                {t("Room name")}
-                <input
-                  value={newRoom.name}
-                  onChange={(event) =>
-                    setNewRoom((current) => ({
-                      ...current,
-                      name: event.target.value,
-                    }))
-                  }
-                  maxLength={100}
-                  required
-                  className="mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen"
-                />
-              </label>
-              <label className="text-xs font-semibold text-evergreen sm:col-span-2">
-                {t("Button label")} ({t("optional")})
-                <input
-                  value={newRoom.schedule_button_label}
-                  onChange={(event) =>
-                    setNewRoom((current) => ({
-                      ...current,
-                      schedule_button_label: event.target.value,
-                    }))
-                  }
-                  maxLength={100}
-                  placeholder={newRoom.code || t("Defaults to room code")}
-                  className="mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen"
-                />
-              </label>
-              {roomErrorMessage && (
-                <p role="alert" className="text-sm text-red-700 sm:col-span-2">
-                  {t(roomErrorMessage)}
-                </p>
-              )}
-              <div className="flex justify-end gap-2 sm:col-span-2">
-                <button
-                  type="submit"
-                  disabled={addRoomMutation.isPending}
-                  className="rounded-lg bg-hunter-green px-3 py-1.5 text-xs font-semibold text-white hover:bg-evergreen disabled:opacity-60"
-                >
-                  {addRoomMutation.isPending ? t("Saving…") : t("Save room")}
-                </button>
-              </div>
-            </form>
-          )}
           {labsQuery.isError && (
             <p role="alert" className="mb-2 text-sm text-red-700">
               {t("Unable to load rooms.")}
@@ -1002,25 +821,64 @@ export function ClassSessionsPage() {
           </section>
           <section
             aria-label={t("Classrooms")}
-            className="flex flex-nowrap overflow-x-auto pb-2"
+            className="flex items-start gap-3 pb-2"
           >
-            <div className="mx-auto flex w-max flex-nowrap gap-3">
-              {visibleClassrooms.map((room) => {
-                const isSelected = selectedRoom === room.code;
+            {isSuperAdmin && selectedRoom && (
+              <button
+                type="button"
+                onClick={() => {
+                  const room = labsQuery.data?.find(
+                    (lab) => lab.code === selectedRoom,
+                  );
+                  if (room) {
+                    setRoomDeleteError("");
+                    setRoomToDelete(room);
+                  }
+                }}
+                aria-label={`${t("Delete room")} ${selectedRoom}`}
+                title={t("Delete room")}
+                className="raised-theme-button room-action-button room-delete-button flex h-12 w-12 shrink-0 items-center justify-center p-0"
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            <div className="min-w-0 flex-1 overflow-x-auto">
+              <div className="mx-auto flex w-max flex-nowrap gap-3 pb-2">
+                {visibleClassrooms.map((room) => {
+                  const isSelected = selectedRoom === room.code;
 
-                return (
-                  <button
-                    key={room.code}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => handleSelectRoom(room.code)}
-                    className={`raised-theme-button room-selector-btn${room.compactLabel ? " room-selector-btn--compact" : ""}`}
-                  >
-                    {room.buttonLabel}
-                  </button>
-                );
-              })}
+                  return (
+                    <button
+                      key={room.code}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => handleSelectRoom(room.code)}
+                      className={`raised-theme-button room-selector-btn${room.compactLabel ? " room-selector-btn--compact" : ""}`}
+                    >
+                      {room.buttonLabel}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRoomFormOpen((isOpen) => !isOpen);
+                  setRoomErrorMessage("");
+                }}
+                aria-label={roomFormOpen ? t("Cancel") : t("Add room")}
+                aria-expanded={roomFormOpen}
+                className="raised-theme-button room-action-button flex h-12 w-12 shrink-0 items-center justify-center p-0"
+              >
+                {roomFormOpen ? (
+                  <X className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            )}
           </section>
         </div>
       </div>
@@ -1315,6 +1173,11 @@ export function ClassSessionsPage() {
                       <legend className="sr-only">
                         {t(editingSchedule ? "Day" : "Days")}
                       </legend>
+                      {!form.days_of_week.length && (
+                        <p role="alert" className="mb-2 text-xs font-medium text-red-700">
+                          {t("Select at least one day.")}
+                        </p>
+                      )}
                       <div className="schedule-day-buttons">
                         {DAYS.map((day, index) => {
                           const selected = form.days_of_week.includes(index);
@@ -1355,20 +1218,26 @@ export function ClassSessionsPage() {
                     </fieldset>
                   <label className="text-sm font-medium text-evergreen">
                     {t("Start time")}
-                    <ScheduleTimePicker
+                    <TimePicker
                       id="schedule-start-time"
                       label={t("Start time")}
                       value={form.start_time}
+                      required
                       onChange={(start_time) => setForm({ ...form, start_time })}
+                      minTime="07:30"
+                      maxTime="19:30"
                     />
                   </label>
                   <label className="text-sm font-medium text-evergreen">
                     {t("End time")}
-                    <ScheduleTimePicker
+                    <TimePicker
                       id="schedule-end-time"
                       label={t("End time")}
                       value={form.end_time}
+                      required
                       onChange={(end_time) => setForm({ ...form, end_time })}
+                      minTime="07:30"
+                      maxTime="19:30"
                     />
                   </label>
                   <label className="text-sm font-medium text-evergreen">
@@ -1452,6 +1321,8 @@ export function ClassSessionsPage() {
                     <input
                       required
                       maxLength={100}
+                      pattern=".*\S.*"
+                      title={t("Enter a course name.")}
                       placeholder="Applications Development"
                       value={form.course_name}
                       onChange={(event) =>
@@ -1730,6 +1601,206 @@ export function ClassSessionsPage() {
           </section>
         </div>
       )}
+      {isSuperAdmin &&
+        roomFormOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/60 p-4"
+            onMouseDown={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                !addRoomMutation.isPending
+              ) {
+                setRoomFormOpen(false);
+              }
+            }}
+          >
+            <form
+              onSubmit={handleAddRoom}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-room-dialog-title"
+              className="w-full max-w-xl rounded-2xl border border-palm-leaf/30 bg-white p-5 shadow-2xl md:p-6"
+            >
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <h2
+                  id="add-room-dialog-title"
+                  className="text-lg font-bold text-evergreen"
+                >
+                  {t("Add room")}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setRoomFormOpen(false)}
+                  disabled={addRoomMutation.isPending}
+                  aria-label={t("Close")}
+                  className="rounded-lg p-2 text-hunter-green hover:bg-cornsilk/60 disabled:opacity-50"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs font-semibold text-evergreen">
+                  {t("Room code")}
+                  <input
+                    value={newRoom.code}
+                    onChange={(event) =>
+                      setNewRoom((current) => ({
+                        ...current,
+                        code: event.target.value.toUpperCase(),
+                      }))
+                    }
+                    pattern="D[0-9]{3}(-[A-Z0-9]{1,6})?"
+                    maxLength={10}
+                    title={t("Use a room code such as D429 or D429-A1.")}
+                    placeholder="D429"
+                    required
+                    autoFocus
+                    className="mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-evergreen">
+                  {t("Room name")}
+                  <input
+                    value={newRoom.name}
+                    onChange={(event) =>
+                      setNewRoom((current) => ({
+                        ...current,
+                        name: event.target.value,
+                      }))
+                    }
+                    maxLength={100}
+                    pattern=".*\S.*"
+                    required
+                    title={t("Enter a room name.")}
+                    className="mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-evergreen sm:col-span-2">
+                  {t("Button label")} ({t("optional")})
+                  <input
+                    value={newRoom.schedule_button_label}
+                    onChange={(event) =>
+                      setNewRoom((current) => ({
+                        ...current,
+                        schedule_button_label: event.target.value,
+                      }))
+                    }
+                    maxLength={100}
+                    placeholder={newRoom.code || t("Defaults to room code")}
+                    className="mt-1 w-full rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm text-evergreen"
+                  />
+                </label>
+              </div>
+              {roomErrorMessage && (
+                <p
+                  role="alert"
+                  className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+                >
+                  {t(roomErrorMessage)}
+                </p>
+              )}
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRoomFormOpen(false)}
+                  disabled={addRoomMutation.isPending}
+                  className="rounded-lg border border-palm-leaf/40 bg-white px-4 py-2 text-sm font-semibold text-evergreen disabled:opacity-50"
+                >
+                  {t("Cancel")}
+                </button>
+                <button
+                  type="submit"
+                  disabled={addRoomMutation.isPending}
+                  className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-white hover:bg-evergreen disabled:opacity-60"
+                >
+                  {addRoomMutation.isPending ? t("Saving…") : t("Save room")}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body,
+        )}
+      {roomToDelete &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/60 p-4"
+            onMouseDown={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                !deleteRoomMutation.isPending
+              ) {
+                setRoomToDelete(null);
+                setRoomDeleteError("");
+              }
+            }}
+          >
+            <section
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="delete-room-title"
+              aria-describedby="delete-room-description"
+              className="w-full max-w-lg rounded-2xl border border-palm-leaf/30 bg-white p-5 shadow-2xl md:p-6"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-700">
+                  <Trash2 className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2
+                    id="delete-room-title"
+                    className="text-lg font-bold text-evergreen"
+                  >
+                    {t("Delete room?")}
+                  </h2>
+                  <p className="mt-1 font-semibold text-evergreen">
+                    {classrooms.find(
+                      (room) => room.code === roomToDelete.code,
+                    )?.title || roomToDelete.code}
+                  </p>
+                  <p
+                    id="delete-room-description"
+                    className="mt-3 text-sm leading-6 text-hunter-green"
+                  >
+                    {t(
+                      "Schedules, reservations, sessions, check-in logs, and count history will be permanently deleted.",
+                    )}
+                  </p>
+                </div>
+              </div>
+              {roomDeleteError && (
+                <p
+                  role="alert"
+                  className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+                >
+                  {t(roomDeleteError)}
+                </p>
+              )}
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRoomToDelete(null);
+                    setRoomDeleteError("");
+                  }}
+                  disabled={deleteRoomMutation.isPending}
+                  className="rounded-lg border border-palm-leaf/40 bg-white px-4 py-2 text-sm font-semibold text-evergreen disabled:opacity-50"
+                >
+                  {t("Cancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteRoomMutation.mutate(roomToDelete)}
+                  disabled={deleteRoomMutation.isPending}
+                  className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+                >
+                  {t(deleteRoomMutation.isPending ? "Deleting..." : "Delete")}
+                </button>
+              </div>
+            </section>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

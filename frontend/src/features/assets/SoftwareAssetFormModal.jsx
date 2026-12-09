@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
+import { DatePicker } from '../../components/ui/DatePicker'
 import { InventorySelect } from './InventorySelect'
 
 const EMPTY_FORM = {
@@ -118,54 +119,86 @@ export function SoftwareAssetFormModal({
         <div className="grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>
             Product name
-            <input name="product_name" value={form.product_name} onChange={change} required className={inputClass} />
+            <input name="product_name" value={form.product_name} onChange={change} pattern=".*\S.*" maxLength={255} required title="Enter a product name." className={inputClass} />
           </label>
           <label className={labelClass}>
             Vendor
-            <input name="vendor" value={form.vendor} onChange={change} required className={inputClass} />
+            <input name="vendor" value={form.vendor} onChange={change} pattern=".*\S.*" maxLength={255} required title="Enter a vendor name." className={inputClass} />
           </label>
           <label className={labelClass}>
             Version
-            <input name="version" value={form.version} onChange={change} className={inputClass} />
+            <input name="version" value={form.version} onChange={change} maxLength={255} className={inputClass} />
           </label>
           <label className={labelClass}>
             License type
-            <input name="license_type" value={form.license_type} onChange={change} required className={inputClass} placeholder="Subscription, perpetual, site…" />
+            <input name="license_type" value={form.license_type} onChange={change} pattern=".*\S.*" maxLength={255} required title="Enter a license type." className={inputClass} placeholder="Subscription, perpetual, site…" />
           </label>
           <label className={labelClass}>
             Number of seats
-            <input name="license_count" type="number" min="1" value={form.license_count} onChange={change} required className={inputClass} />
+            <input name="license_count" type="number" min="1" step="1" value={form.license_count} onChange={change} required title="Enter a whole number of seats (at least 1)." className={inputClass} />
           </label>
           <label className={labelClass}>
             Currency code
-            <input name="currency_code" value={form.currency_code} onChange={change} maxLength={3} minLength={3} required className={inputClass} />
+            <input name="currency_code" value={form.currency_code} onChange={change} pattern="[A-Za-z]{3}" maxLength={3} minLength={3} required title="Enter a 3-letter currency code, such as USD or PHP." className={inputClass} />
           </label>
           <label className={labelClass}>
             Deployed device / user
-            <input name="assigned_to" value={form.assigned_to} onChange={change} className={inputClass} />
+            <input name="assigned_to" value={form.assigned_to} onChange={change} maxLength={255} className={inputClass} />
           </label>
           <label className={labelClass}>
             Start / purchase date
-            <input name="start_date" type="date" value={form.start_date} onChange={change} className={inputClass} />
+            <DatePicker
+              id="software-start-date"
+              label="Start / purchase date"
+              name="start_date"
+              value={form.start_date}
+              onValueChange={(value) =>
+                setForm((current) => ({ ...current, start_date: value }))
+              }
+              className={inputClass}
+            />
           </label>
           <label className={labelClass}>
             Renewal date
-            <input name="renewal_date" type="date" value={form.renewal_date} onChange={change} className={inputClass} />
+            <DatePicker
+              id="software-renewal-date"
+              label="Renewal date"
+              name="renewal_date"
+              value={form.renewal_date}
+              minDate={form.start_date || undefined}
+              onValueChange={(value) =>
+                setForm((current) => ({ ...current, renewal_date: value }))
+              }
+              className={inputClass}
+            />
           </label>
           <label className={labelClass}>
             Expiry date
-            <input name="expiry_date" type="date" value={form.expiry_date} onChange={change} className={inputClass} />
+            <DatePicker
+              id="software-expiry-date"
+              label="Expiry date"
+              name="expiry_date"
+              value={form.expiry_date}
+              minDate={form.renewal_date || form.start_date || undefined}
+              onValueChange={(value) =>
+                setForm((current) => ({ ...current, expiry_date: value }))
+              }
+              className={inputClass}
+            />
           </label>
           <label className={labelClass}>
             Annual cost
-            <input name="annual_cost" type="number" min="0" step="0.01" value={form.annual_cost} onChange={change} className={inputClass} />
+            <input name="annual_cost" type="number" min="0" step="0.01" value={form.annual_cost} onChange={change} title="Enter a non-negative amount with up to 2 decimal places." className={inputClass} />
           </label>
           <label className={labelClass}>
             Status
             <InventorySelect
               name="status"
               value={form.status}
-              onChange={change}
+              required
+              onChange={(value) =>
+                setForm((current) => ({ ...current, status: value }))
+              }
               className={selectClass}
               wrapperClassName="mt-1"
             >
@@ -176,12 +209,12 @@ export function SoftwareAssetFormModal({
           </label>
           <label className={`${labelClass} sm:col-span-2`}>
             Notes
-            <textarea name="notes" value={form.notes} onChange={change} rows={3} className={inputClass} />
+            <textarea name="notes" value={form.notes} onChange={change} maxLength={2000} rows={3} className={inputClass} />
           </label>
           {mode === 'request' && (
             <label className={`${labelClass} sm:col-span-2`}>
               Reason for the requested change
-              <textarea name="reason" value={form.reason} onChange={change} rows={3} required className={inputClass} />
+              <textarea name="reason" value={form.reason} onChange={change} maxLength={2000} required className={inputClass} />
             </label>
           )}
         </div>

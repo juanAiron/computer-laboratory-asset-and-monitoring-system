@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.permissions import get_current_user, require_role
@@ -85,6 +85,15 @@ def create_lab(
     db: Session = Depends(get_db),
 ):
     return service.create_lab(db, payload, current_user)
+
+
+@router.delete("/{lab_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_lab(
+    lab_id: int,
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
+    db: Session = Depends(get_db),
+) -> None:
+    service.delete_lab(db, lab_id, current_user)
 
 
 @router.get("/{lab_id}/seat-map", response_model=LabRoomDetailResponse)

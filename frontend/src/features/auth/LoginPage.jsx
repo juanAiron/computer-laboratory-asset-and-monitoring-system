@@ -4,6 +4,7 @@ import { GoogleLogin } from '@react-oauth/google'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
+import { getRoleHomePath } from '../../utils/roles'
 
 // Put your images in  frontend/public/login-bg/  (or wherever your static files are served)
 const BACKGROUND_IMAGES = [
@@ -127,15 +128,15 @@ export function LoginPage() {
   }, [])
 
   if (user) {
-    return <Navigate to="/" replace />
+    return <Navigate to={getRoleHomePath(user)} replace />
   }
 
   async function handleGoogleSuccess(credentialResponse) {
     setError('')
     setSubmitting(true)
     try {
-      await loginWithGoogle(credentialResponse.credential)
-      navigate('/', { replace: true })
+      const authenticatedUser = await loginWithGoogle(credentialResponse.credential)
+      navigate(getRoleHomePath(authenticatedUser), { replace: true })
     } catch (err) {
       setError(err.response?.data?.detail || 'Google sign-in failed.')
     } finally {
@@ -197,12 +198,8 @@ export function LoginPage() {
 
     if (mode === 'signup') {
       const normalizedName = fullName.trim().replace(/\s+/g, ' ')
-      if (normalizedName.length < 2 || normalizedName.length > 100) {
-        setFieldErrors({ fullName: 'Full name must be between 2 and 100 characters.' })
-        return
-      }
-      if ((normalizedName.match(/[A-Za-z]/g) || []).length < 2 || /\d/.test(normalizedName)) {
-        setFieldErrors({ fullName: 'Enter a valid full name without numbers.' })
+      if (!normalizedName || normalizedName.length > 150) {
+        setFieldErrors({ fullName: 'Enter a full name of up to 150 characters.' })
         return
       }
       if (!/^\d{7}$/.test(idNumber.trim())) {
@@ -228,17 +225,18 @@ export function LoginPage() {
 
     setSubmitting(true)
     try {
+      let authenticatedUser
       if (mode === 'signup') {
-        await signupLocal(idNumber, password, confirmPassword, fullName)
+        authenticatedUser = await signupLocal(idNumber, password, confirmPassword, fullName)
       } else {
         if (!identifierValueIsValid(email)) {
           setError('Enter a valid 7-digit ID number or email address.')
           setSubmitting(false)
           return
         }
-        await loginLocal(email, password)
+        authenticatedUser = await loginLocal(email, password)
       }
-      navigate('/', { replace: true })
+      navigate(getRoleHomePath(authenticatedUser), { replace: true })
     } catch (err) {
       const message = err.response?.data?.detail || 'Invalid credentials.'
       setError('')
@@ -320,16 +318,17 @@ export function LoginPage() {
                     </div>
                   ) : (
                     <div>
-                      <label className="block text-xs font-semibold text-evergreen">{t('ID Number or Email')}</label>
+                      <label className="block text-xs font-semibold text-evergreen">{t('Email')}</label>
                       <input
-                        type="text"
+                        type="email"
+                        maxLength={254}
                         required
                         value={email}
                         onChange={(e) => {
                           setEmail(e.target.value)
                           setFieldErrors((current) => ({ ...current, identifier: undefined }))
                         }}
-                        placeholder={t('ID number or email')}
+                        placeholder={t('Email address')}
                         className="mt-1 w-full rounded-lg border border-palm-leaf/50 bg-white px-3 py-2 text-sm text-evergreen focus:border-fern focus:outline-none"
                       />
                     </div>
@@ -351,6 +350,9 @@ export function LoginPage() {
                       <input
                         type={showPassword ? 'text' : 'password'}
                         required
+                        minLength={10}
+                        maxLength={128}
+                        title={t('Use at least 10 characters, uppercase, lowercase, a number, and a symbol.')}
                         value={password}
                         onChange={(e) => {
                           setPassword(e.target.value)
@@ -375,6 +377,8 @@ export function LoginPage() {
                       <input
                         type={showConfirmPassword ? 'text' : 'password'}
                         required
+                        minLength={10}
+                        maxLength={128}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder={t('Confirm password')}
@@ -459,13 +463,16 @@ export function LoginPage() {
             </button>
           </div>
 
-          <form key={mode} onSubmit={handleLocalSubmit} noValidate className="login-mode-enter space-y-3">
+          <form key={mode} onSubmit={handleLocalSubmit} className="login-mode-enter space-y-3">
             {mode === 'signup' && (
               <div>
                 <label className="block text-xs font-semibold text-evergreen">{t('Full Name')}</label>
                 <input
                   type="text"
                   required
+                  maxLength={150}
+                  pattern=".*\S.*"
+                  title={t('Enter a full name.')}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder={t('Full name')}
@@ -488,6 +495,7 @@ export function LoginPage() {
                   type="text"
                   inputMode="numeric"
                   pattern="[0-9]{7}"
+                  title={t('Enter exactly 7 digits for your student ID.')}
                   maxLength={7}
                   required
                   value={idNumber}
@@ -510,6 +518,9 @@ export function LoginPage() {
                 <input
                   type="text"
                   required
+                  maxLength={254}
+                  pattern="[0-9]{7}|[^\s@]+@[^\s@]+\.[^\s@]+"
+                  title={t('Enter a valid 7-digit ID number or email address.')}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={t('ID number or email')}
@@ -531,6 +542,9 @@ export function LoginPage() {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  minLength={mode === 'signup' ? 10 : undefined}
+                  maxLength={128}
+                  title={mode === 'signup' ? t('Use at least 10 characters, uppercase, lowercase, a number, and a symbol.') : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t('Password')}
@@ -561,6 +575,8 @@ export function LoginPage() {
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
                     required
+                    minLength={10}
+                    maxLength={128}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder={t('Confirm Password')}

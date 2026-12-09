@@ -13,6 +13,8 @@ import { MyBorrowsPage } from './features/borrow/MyBorrowsPage'
 import { StudentReservePage } from './features/borrow/StudentReservePage'
 import { ROLES } from './utils/roles'
 
+const DASHBOARD_ROLES = Object.values(ROLES).filter((role) => role !== ROLES.STUDENT)
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -21,7 +23,9 @@ export default function App() {
 
         <Route element={<ProtectedRoute />}>
           <Route element={<AppShell />}>
-            <Route path="/" element={<DashboardPage />} />
+            <Route element={<ProtectedRoute allowedRoles={DASHBOARD_ROLES} />}>
+              <Route path="/" element={<DashboardPage />} />
+            </Route>
             <Route path="/sessions" element={<ClassSessionsPage />} />
             <Route
               element={

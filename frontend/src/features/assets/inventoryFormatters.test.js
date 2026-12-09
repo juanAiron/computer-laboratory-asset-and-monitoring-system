@@ -5,6 +5,7 @@ import {
   getStoredAssetStatus,
   formatLabDeploymentName,
   formatInventoryCategoryOption,
+  getInventoryCategoryExamples,
   formatLabRoomName,
 } from './inventoryFormatters'
 
@@ -55,7 +56,9 @@ describe('inventory display status mapping', () => {
 
     categories.forEach(([name, examples]) => {
       expect(formatInventoryCategoryOption({ name })).toBe(`${name} (e.g., ${examples})`)
+      expect(getInventoryCategoryExamples(name)).toBe(examples)
     })
     expect(formatInventoryCategoryOption({ name: 'Custom Category' })).toBe('Custom Category')
+    expect(getInventoryCategoryExamples('Custom Category')).toBeUndefined()
   })
 })

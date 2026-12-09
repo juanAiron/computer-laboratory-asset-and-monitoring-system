@@ -23,8 +23,12 @@ const INVENTORY_CATEGORY_EXAMPLES = {
   'Cables & Adapters': 'HDMI, Ethernet, Power Cords',
 }
 
+export function getInventoryCategoryExamples(categoryName) {
+  return INVENTORY_CATEGORY_EXAMPLES[categoryName]
+}
+
 export function formatInventoryCategoryOption(category) {
-  const examples = INVENTORY_CATEGORY_EXAMPLES[category.name]
+  const examples = getInventoryCategoryExamples(category.name)
   return examples ? `${category.name} (e.g., ${examples})` : category.name
 }
 

@@ -16,6 +16,10 @@ export const ROLE_LABELS = {
   student: 'Student',
 }
 
+export function getRoleHomePath(user) {
+  return user?.role === ROLES.STUDENT ? '/reserve' : '/'
+}
+
 export function hasRole(user, allowedRoles) {
   if (!user) return false
   return allowedRoles.includes(user.role)

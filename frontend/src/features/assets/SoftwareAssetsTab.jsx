@@ -206,6 +206,7 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
               <input
                 type="search"
                 value={search}
+                maxLength={255}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search product, vendor, license, assignee…"
                 className={`${inputClass} w-full pl-9`}

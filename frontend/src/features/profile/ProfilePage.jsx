@@ -15,6 +15,8 @@ import {
   X,
 } from 'lucide-react'
 import api from '../../api/client'
+import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { isSupportedAssetImage, MAX_ASSET_IMAGE_BYTES } from '../assets/assetImageUpload'
 import { useAuth } from '../../hooks/useAuth'
 import { normalizeLanguage, useTranslation } from '../../utils/i18n'
 import { ROLE_LABELS, ROLES } from '../../utils/roles'
@@ -113,7 +115,7 @@ export function ProfilePage() {
     return 'border border-palm-leaf/50 focus:border-fern'
   }
 
-  const fullNameValid = fullName.trim().length >= 2 && /[A-Za-z]/.test(fullName)
+  const fullNameValid = fullName.trim().length > 0 && fullName.length <= 150
   const isStudent = user?.role === ROLES.STUDENT
   const strongPassword =
     newPassword.length >= 10 &&
@@ -190,8 +192,8 @@ export function ProfilePage() {
   const uploadPhoto = async (event) => {
     const file = event.target.files?.[0]
     if (!file) return
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      notify('error', 'Error!', 'Choose a JPG, PNG, or WebP image.')
+    if (!isSupportedAssetImage(file)) {
+      notify('error', 'Error!', `Choose a JPG, PNG, or WebP image up to ${MAX_ASSET_IMAGE_BYTES / 1024 / 1024} MB.`)
       event.target.value = ''
       return
     }
@@ -355,6 +357,10 @@ export function ProfilePage() {
                   <label className="block text-xs font-semibold text-evergreen">{t('Display Name')}</label>
                   <input
                     value={fullName}
+                    required
+                    pattern=".*\S.*"
+                    maxLength={150}
+                    title={t('Enter a display name.')}
                     onChange={(event) => {
                       setFullName(event.target.value)
                       setPersonalTouched(true)
@@ -366,7 +372,7 @@ export function ProfilePage() {
                   />
                   {personalTouched && (
                     <p className={`mt-1 text-xs ${fullNameValid ? 'text-fern' : 'text-red-700'}`}>
-                      {t(fullNameValid ? 'Display name looks good.' : 'Enter at least 2 characters.')}
+                      {t(fullNameValid ? 'Display name looks good.' : 'Enter a display name.')}
                     </p>
                   )}
                 </div>
@@ -410,6 +416,7 @@ export function ProfilePage() {
                       <label className="block text-xs font-semibold text-evergreen">{t('Department')}</label>
                       <input
                         value={department}
+                        maxLength={255}
                         onChange={(event) => setDepartment(event.target.value)}
                         placeholder={t('Example: Computer Science')}
                         className="mt-1 w-full rounded-lg border border-palm-leaf/50 px-3 py-2 text-sm text-evergreen focus:border-fern focus:outline-none"
@@ -419,6 +426,7 @@ export function ProfilePage() {
                       <label className="block text-xs font-semibold text-evergreen">{t('Office')}</label>
                       <input
                         value={office}
+                        maxLength={255}
                         onChange={(event) => setOffice(event.target.value)}
                         placeholder={t('Example: TRIL Laboratory')}
                         className="mt-1 w-full rounded-lg border border-palm-leaf/50 px-3 py-2 text-sm text-evergreen focus:border-fern focus:outline-none"
@@ -454,6 +462,7 @@ export function ProfilePage() {
                       setSecurityTouched(true)
                     }}
                     required
+                    maxLength={128}
                     aria-invalid={securityTouched && !currentPassword}
                     className={`mt-1 w-full rounded-lg px-3 py-2 text-sm focus:outline-none ${inputStateClass(
                       securityTouched ? (currentPassword ? 'success' : 'error') : 'neutral'
@@ -470,6 +479,9 @@ export function ProfilePage() {
                       setSecurityTouched(true)
                     }}
                     required
+                    minLength={10}
+                    maxLength={128}
+                    title="Use at least 10 characters with uppercase, lowercase, and a number."
                     aria-invalid={securityTouched && newPassword && !strongPassword}
                     className={`mt-1 w-full rounded-lg px-3 py-2 text-sm focus:outline-none ${inputStateClass(
                       newPassword ? (strongPassword ? 'success' : 'error') : 'neutral'
@@ -491,6 +503,9 @@ export function ProfilePage() {
                       setSecurityTouched(true)
                     }}
                     required
+                    minLength={10}
+                    maxLength={128}
+                    title="Use at least 10 characters."
                     aria-invalid={securityTouched && confirmPassword && !passwordsMatch}
                     className={`mt-1 w-full rounded-lg px-3 py-2 text-sm focus:outline-none ${inputStateClass(
                       confirmPassword ? (passwordsMatch ? 'success' : 'error') : 'neutral'
@@ -540,26 +555,26 @@ export function ProfilePage() {
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div>
                     <label className="block text-xs font-semibold text-evergreen">{t('Theme')}</label>
-                    <select value={theme} onChange={(event) => setTheme(event.target.value)} className="mt-1 w-full rounded-lg border border-palm-leaf/50 px-3 py-2 text-sm text-evergreen">
+                    <DropdownSelect value={theme} onValueChange={setTheme} className="mt-1 w-full text-sm">
                       <option value="light">{t('Light')}</option>
                       <option value="dark">{t('Dark')}</option>
                       <option value="system">{t('System')}</option>
-                    </select>
+                    </DropdownSelect>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-evergreen">{t('Language')}</label>
-                    <select value={language} onChange={(event) => setLanguage(event.target.value)} className="mt-1 w-full rounded-lg border border-palm-leaf/50 px-3 py-2 text-sm text-evergreen">
+                    <DropdownSelect value={language} onValueChange={setLanguage} className="mt-1 w-full text-sm">
                       <option value="English">{t('English')}</option>
                       <option value="Tagalog">{t('Tagalog')}</option>
-                    </select>
+                    </DropdownSelect>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-evergreen">{t('Default View')}</label>
-                    <select value={defaultView} onChange={(event) => setDefaultView(event.target.value)} className="mt-1 w-full rounded-lg border border-palm-leaf/50 px-3 py-2 text-sm text-evergreen">
+                    <DropdownSelect value={defaultView} onValueChange={setDefaultView} className="mt-1 w-full text-sm">
                       <option value="dashboard">{t('Dashboard')}</option>
                       <option value="labs">{t('Computer Labs')}</option>
                       <option value="borrowed">{t('Borrowed')}</option>
-                    </select>
+                    </DropdownSelect>
                   </div>
                 </div>
                 <label className="flex items-center justify-between rounded-lg border border-palm-leaf/30 p-4">
@@ -641,26 +656,26 @@ export function ProfilePage() {
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-evergreen">{t('Profile Visibility')}</label>
-                  <select
+                  <DropdownSelect
                     value={profileVisibility}
-                    onChange={(event) => setProfileVisibility(event.target.value)}
-                    className="mt-1 w-full rounded-lg border border-palm-leaf/50 px-3 py-2 text-sm text-evergreen"
+                    onValueChange={setProfileVisibility}
+                    className="mt-1 w-full text-sm"
                   >
                     <option value="private">{t('Private')}</option>
                     <option value="members">{t('System Members')}</option>
                     <option value="public">{t('Public')}</option>
-                  </select>
+                  </DropdownSelect>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-evergreen">{t('Activity Visibility')}</label>
-                  <select
+                  <DropdownSelect
                     value={activityVisibility}
-                    onChange={(event) => setActivityVisibility(event.target.value)}
-                    className="mt-1 w-full rounded-lg border border-palm-leaf/50 px-3 py-2 text-sm text-evergreen"
+                    onValueChange={setActivityVisibility}
+                    className="mt-1 w-full text-sm"
                   >
                     <option value="private">{t('Private')}</option>
                     <option value="members">{t('System Members')}</option>
-                  </select>
+                  </DropdownSelect>
                 </div>
               </div>
               <div className="mt-5 flex justify-end">

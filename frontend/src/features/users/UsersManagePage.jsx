@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import api from '../../api/client'
+import { DropdownSelect } from '../../components/ui/DropdownSelect'
 import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
 import { ROLE_LABELS } from '../../utils/roles'
@@ -52,6 +53,7 @@ export function UsersManagePage() {
       <div className="flex justify-end gap-2">
         <input
           value={search}
+          maxLength={255}
           onChange={(e) => setSearch(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && loadUsers()}
           placeholder={t('Search users')}
@@ -95,18 +97,20 @@ export function UsersManagePage() {
                     <div className="text-xs text-hunter-green">{account.email}</div>
                   </td>
                   <td className="px-4 py-3">
-                    <select
+                    <DropdownSelect
                       value={account.role}
                       disabled={account.role === 'super_admin' && user?.role !== 'super_admin'}
-                      onChange={(e) => updateRole(account, e.target.value)}
-                      className="rounded-lg border border-palm-leaf/50 px-2 py-1"
+                      onValueChange={(role) => updateRole(account, role)}
+                      aria-label={`Role for ${account.full_name}`}
+                      fullWidth={false}
+                      className="text-sm"
                     >
                       {Object.entries(ROLE_LABELS).map(([role, label]) => (
                         <option key={role} value={role}>
                           {t(label)}
                         </option>
                       ))}
-                    </select>
+                    </DropdownSelect>
                   </td>
                   <td className="px-4 py-3">{t(account.is_active ? 'Active' : 'Inactive')}</td>
                   <td className="px-4 py-3">

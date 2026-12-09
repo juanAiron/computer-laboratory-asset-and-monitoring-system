@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
+import { DatePicker } from '../../components/ui/DatePicker'
 import { InventorySelect, InventoryStatusSelect } from './InventorySelect'
 import { isSupportedAssetImage, MAX_ASSET_IMAGE_BYTES } from './assetImageUpload'
 import {
@@ -7,9 +8,10 @@ import {
   getInventoryStatus,
   getStoredAssetStatus,
   formatLabDeploymentName,
-  formatInventoryCategoryOption,
+  getInventoryCategoryExamples,
   INVENTORY_CONDITION_OPTIONS,
 } from './inventoryFormatters'
+import { MAC_ADDRESS_PATTERN } from '../../utils/validation'
 
 const EMPTY_FORM = {
   asset_tag: '',
@@ -33,6 +35,9 @@ const EMPTY_FORM = {
   condition: 'working',
   reason: '',
 }
+
+const MAX_TEXT_LENGTH = 50
+const MAX_NOTES_LENGTH = 50
 
 const TECHNICAL_SPEC_FIELDS = [
   'brand_model',
@@ -139,8 +144,7 @@ export function AssetFormModal({
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
   }
 
-  const changeCategory = (event) => {
-    const categoryId = event.target.value
+  const changeCategory = (categoryId) => {
     const categoryName = categories.find((category) => String(category.id) === categoryId)?.name
     const applicableFields = CATEGORY_SPECIFICATION_FIELDS[categoryName]
     setForm((current) => ({
@@ -268,16 +272,16 @@ export function AssetFormModal({
               {mode === 'create' && (
                 <label className={labelClass}>
                   Tag Number
-                  <input name="asset_tag" value={form.asset_tag} onChange={change} maxLength={60} className={inputClass} />
+                  <input name="asset_tag" value={form.asset_tag} onChange={change} maxLength={MAX_TEXT_LENGTH} className={inputClass} />
                 </label>
               )}
               <label className={labelClass}>
                 Asset name
-                <input name="name" value={form.name} onChange={change} required className={inputClass} />
+                <input name="name" value={form.name} onChange={change} pattern=".*\S.*" maxLength={MAX_TEXT_LENGTH} required title="Enter an asset name (up to 50 characters)." className={inputClass} />
               </label>
               <label className={labelClass}>
                 Serial Number
-                <input name="serial_number" value={form.serial_number} onChange={change} required={mode === 'create'} className={inputClass} />
+                <input name="serial_number" value={form.serial_number} onChange={change} maxLength={MAX_TEXT_LENGTH} required={mode === 'create'} className={inputClass} />
               </label>
               <label className={labelClass}>
                 MAC Address
@@ -285,6 +289,9 @@ export function AssetFormModal({
                   name="mac_address"
                   value={form.mac_address}
                   onChange={change}
+                  maxLength={17}
+                  pattern={MAC_ADDRESS_PATTERN.source}
+                  title="Use AA:BB:CC:DD:EE:FF, AA-BB-CC-DD-EE-FF, or 12 plain hexadecimal digits."
                   disabled={isSpecificationFieldDisabled('mac_address')}
                   className={inputClass}
                 />
@@ -297,16 +304,33 @@ export function AssetFormModal({
                   onChange={changeCategory}
                   className={selectClass}
                   wrapperClassName="mt-1"
+                  menuMinWidth={320}
                 >
                   <option value="">No category</option>
                   {categories.map((category) => (
-                    <option key={category.id} value={category.id}>{formatInventoryCategoryOption(category)}</option>
+                    <option
+                      key={category.id}
+                      value={category.id}
+                      data-description={getInventoryCategoryExamples(category.name)}
+                    >
+                      {category.name}
+                    </option>
                   ))}
                 </InventorySelect>
               </label>
               <label className={labelClass}>
                 Acquisition date
-                <input name="acquisition_date" type="date" value={form.acquisition_date} onChange={change} required={mode === 'create'} className={inputClass} />
+                <DatePicker
+                  id="asset-acquisition-date"
+                  label="Acquisition date"
+                  name="acquisition_date"
+                  value={form.acquisition_date}
+                  onValueChange={(value) =>
+                    setForm((current) => ({ ...current, acquisition_date: value }))
+                  }
+                  required={mode === 'create'}
+                  className={inputClass}
+                />
               </label>
             </div>
           </section>
@@ -316,31 +340,31 @@ export function AssetFormModal({
             <div className="grid gap-4">
               <label className={labelClass}>
                 Brand / Model
-                <input name="brand_model" value={form.brand_model} onChange={change} disabled={isSpecificationFieldDisabled('brand_model')} className={inputClass} />
+                <input name="brand_model" value={form.brand_model} onChange={change} maxLength={MAX_TEXT_LENGTH} disabled={isSpecificationFieldDisabled('brand_model')} className={inputClass} />
               </label>
               <label className={labelClass}>
                 Processor
-                <input name="processor" value={form.processor} onChange={change} disabled={isSpecificationFieldDisabled('processor')} className={inputClass} />
+                <input name="processor" value={form.processor} onChange={change} maxLength={MAX_TEXT_LENGTH} disabled={isSpecificationFieldDisabled('processor')} className={inputClass} />
               </label>
               <label className={labelClass}>
                 Motherboard
-                <input name="motherboard" value={form.motherboard} onChange={change} disabled={isSpecificationFieldDisabled('motherboard')} className={inputClass} />
+                <input name="motherboard" value={form.motherboard} onChange={change} maxLength={MAX_TEXT_LENGTH} disabled={isSpecificationFieldDisabled('motherboard')} className={inputClass} />
               </label>
               <label className={labelClass}>
                 Video Card
-                <input name="video_card" value={form.video_card} onChange={change} disabled={isSpecificationFieldDisabled('video_card')} className={inputClass} />
+                <input name="video_card" value={form.video_card} onChange={change} maxLength={MAX_TEXT_LENGTH} disabled={isSpecificationFieldDisabled('video_card')} className={inputClass} />
               </label>
               <label className={labelClass}>
                 Storage
-                <input name="storage" value={form.storage} onChange={change} disabled={isSpecificationFieldDisabled('storage')} className={inputClass} />
+                <input name="storage" value={form.storage} onChange={change} maxLength={MAX_TEXT_LENGTH} disabled={isSpecificationFieldDisabled('storage')} className={inputClass} />
               </label>
               <label className={labelClass}>
                 Operating System
-                <input name="operating_system" value={form.operating_system} onChange={change} disabled={isSpecificationFieldDisabled('operating_system')} className={inputClass} />
+                <input name="operating_system" value={form.operating_system} onChange={change} maxLength={MAX_TEXT_LENGTH} disabled={isSpecificationFieldDisabled('operating_system')} className={inputClass} />
               </label>
               <label className={labelClass}>
                 RAM
-                <input name="ram" value={form.ram} onChange={change} disabled={isSpecificationFieldDisabled('ram')} className={inputClass} />
+                <input name="ram" value={form.ram} onChange={change} maxLength={MAX_TEXT_LENGTH} disabled={isSpecificationFieldDisabled('ram')} className={inputClass} />
               </label>
             </div>
           </section>
@@ -350,14 +374,16 @@ export function AssetFormModal({
             <div className="grid gap-4">
               <label className={labelClass}>
                 Department
-                <input name="assigned_department" value={form.assigned_department} onChange={change} className={inputClass} />
+                <input name="assigned_department" value={form.assigned_department} onChange={change} maxLength={MAX_TEXT_LENGTH} className={inputClass} />
               </label>
               <label className={labelClass}>
                 Lab Deployment
                 <InventorySelect
                   name="lab_room_id"
                   value={form.lab_room_id}
-                  onChange={change}
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, lab_room_id: value }))
+                  }
                   className={selectClass}
                   wrapperClassName="mt-1"
                 >
@@ -371,6 +397,7 @@ export function AssetFormModal({
                 Status
                 <InventoryStatusSelect
                   value={form.status}
+                  required
                   onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}
                   className={selectClass}
                   wrapperClassName="mt-1"
@@ -381,7 +408,9 @@ export function AssetFormModal({
                 <InventorySelect
                   name="condition"
                   value={form.condition}
-                  onChange={change}
+                  onChange={(value) =>
+                    setForm((current) => ({ ...current, condition: value }))
+                  }
                   className={selectClass}
                   wrapperClassName="mt-1"
                 >
@@ -393,17 +422,26 @@ export function AssetFormModal({
               {mode !== 'create' && (
                 <label className={labelClass}>
                   Last Physical Check
-                  <input name="last_audited_at" type="date" value={form.last_audited_at} onChange={change} className={inputClass} />
+                  <DatePicker
+                    id="asset-last-audited-date"
+                    label="Last Physical Check"
+                    name="last_audited_at"
+                    value={form.last_audited_at}
+                    onValueChange={(value) =>
+                      setForm((current) => ({ ...current, last_audited_at: value }))
+                    }
+                    className={inputClass}
+                  />
                 </label>
               )}
               <label className={labelClass}>
                 Comments / Remarks
-                <textarea name="comments" value={form.comments} onChange={change} rows={3} className={inputClass} />
+                <textarea name="comments" value={form.comments} onChange={change} maxLength={MAX_NOTES_LENGTH} rows={3} className={inputClass} />
               </label>
               {mode === 'request' && (
                 <label className={labelClass}>
                   Reason for the requested change
-                  <textarea name="reason" value={form.reason} onChange={change} rows={3} required className={inputClass} />
+                  <textarea name="reason" value={form.reason} onChange={change} maxLength={MAX_NOTES_LENGTH} rows={3} required className={inputClass} />
                 </label>
               )}
             </div>

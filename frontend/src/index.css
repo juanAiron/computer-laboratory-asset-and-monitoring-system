@@ -4,6 +4,8 @@
 @font-face {
   font-family: "Lovelo";
   src:
+    local("Lovelo Black"),
+    local("Lovelo-Black"),
     url("/fonts/Lovelo-Black.woff2") format("woff2"),
     url("/fonts/Lovelo-Black.ttf") format("truetype");
   font-weight: 700;
@@ -53,7 +55,9 @@
   }
 
   input[type="checkbox"],
-  input[type="radio"] {
+  input[type="radio"],
+  input[type="date"],
+  input[type="datetime-local"] {
     accent-color: var(--color-fern);
   }
 }
@@ -213,6 +217,27 @@
   touch-action: manipulation;
 }
 
+.room-action-button {
+  border-radius: 50%;
+}
+
+.room-delete-button {
+  background-color: #991b1b;
+  box-shadow:
+    inset 0 0.0625em 0 0 #f87171,
+    0 0.0625em 0 0 #991b1b,
+    0 0.125em 0 0 #8b1e1e,
+    0 0.25em 0 0 #7f1d1d,
+    0 0.3125em 0 0 #7f1d1d,
+    0 0.375em 0 0 #701a1a,
+    0 0.425em 0 0 #641818,
+    0 0.425em 0.5em 0 rgb(127 29 29 / 35%);
+}
+
+.raised-theme-button.room-delete-button:hover {
+  background-color: #7f1d1d;
+}
+
 .raised-theme-button:hover {
   background-color: #5b8536;
 }
@@ -264,6 +289,59 @@
     0 0.425em 0.5em 0 rgb(19 42 19 / 35%);
 }
 
+.theme-dropdown-native,
+.theme-date-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .theme-date-menu {
+  border-color: #3c5544;
+  background-color: #1a2a1f;
+}
+
+:root[data-theme="dark"] .theme-date-menu button:not(:disabled):hover {
+  background-color: #31572c;
+  color: #f0ead2;
+}
+
+.theme-dropdown-trigger {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border: 1px solid rgb(144 169 85 / 65%);
+  border-radius: 0.5rem;
+  background: white;
+  padding: 0.5rem 0.75rem;
+  color: var(--color-evergreen);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: left;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.theme-dropdown-trigger:hover,
+.theme-dropdown-trigger[aria-expanded="true"] {
+  border-color: var(--color-fern);
+}
+
+.theme-dropdown-trigger:focus-visible {
+  outline: 2px solid var(--color-fern);
+  outline-offset: 2px;
+}
+
+.theme-dropdown-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .raised-theme-button:active {
   translate: 0 0.225em;
   box-shadow:
@@ -275,6 +353,18 @@
     0 0.2em 0 0 #294a26,
     0 0.225em 0 0 #203c20,
     0 0.225em 0.375em 0 rgb(19 42 19 / 35%);
+}
+
+.room-delete-button:active {
+  box-shadow:
+    inset 0 0.03em 0 0 #f87171,
+    0 0.03em 0 0 #991b1b,
+    0 0.0625em 0 0 #8b1e1e,
+    0 0.125em 0 0 #7f1d1d,
+    0 0.125em 0 0 #7f1d1d,
+    0 0.2em 0 0 #701a1a,
+    0 0.225em 0 0 #641818,
+    0 0.225em 0.375em 0 rgb(127 29 29 / 35%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -335,6 +425,11 @@
   color: #f0ead2;
   background-color: #1a2a1f;
   color-scheme: dark;
+}
+
+:root[data-theme="dark"] input[type="date"],
+:root[data-theme="dark"] input[type="datetime-local"] {
+  accent-color: var(--color-palm-leaf);
 }
 
 :root[data-theme="dark"] input::placeholder,

@@ -344,6 +344,63 @@ def test_asset_create_needs_only_name_serial_number_and_acquisition_date(invento
     assert created.json()["acquisition_date"] == "2025-08-16"
 
 
+@pytest.mark.parametrize(
+    "mac_address",
+    (
+        "AA:BB:CC:DD:EE:FF",
+        "AA-BB-CC-DD-EE-FF",
+        "AABBCCDDEEFF",
+    ),
+)
+def test_asset_create_accepts_supported_mac_formats(inventory_api, mac_address):
+    client, active_user, users, _, _ = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+
+    response = client.post(
+        "/api/v1/assets",
+        json={
+            "asset_tag": f"MAC-{mac_address[-2:]}",
+            "name": "Network device",
+            "serial_number": f"SERIAL-{mac_address[-2:]}",
+            "mac_address": mac_address,
+            "acquisition_date": "2025-08-16",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["mac_address"] == mac_address
+
+
+@pytest.mark.parametrize(
+    "mac_address",
+    (
+        "aksdhfkjahdfadh",
+        "00:11:22:33:44:GG",
+        "00-11:22-33:44-55",
+    ),
+)
+def test_asset_create_and_update_reject_invalid_mac_formats(inventory_api, mac_address):
+    client, active_user, users, asset, _ = inventory_api
+    active_user["user"] = users[UserRole.CUSTODIAN]
+
+    create_response = client.post(
+        "/api/v1/assets",
+        json={
+            "name": "Network device",
+            "serial_number": "SERIAL-NEW",
+            "mac_address": mac_address,
+            "acquisition_date": "2025-08-16",
+        },
+    )
+    update_response = client.patch(
+        f"/api/v1/assets/{asset.id}",
+        json={"mac_address": mac_address},
+    )
+
+    assert create_response.status_code == 422
+    assert update_response.status_code == 422
+
+
 @pytest.mark.parametrize("missing_field", ("name", "serial_number", "acquisition_date"))
 def test_asset_create_requires_name_serial_number_and_acquisition_date(inventory_api, missing_field):
     client, active_user, users, _, _ = inventory_api

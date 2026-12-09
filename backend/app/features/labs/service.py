@@ -3,9 +3,13 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from app.features.assets.models import Asset
+from app.features.borrow.models import BorrowRequest
+from app.features.consumables.models import Consumable
+from app.features.counts.models import CountItem, InventoryCount
 from app.features.labs.models import (
     LabReservation,
     LabReservationStatus,
@@ -21,7 +25,8 @@ from app.features.labs.schemas import (
     LabStationCreate,
     StationOccupancyOut,
 )
-from app.features.sessions.models import ClassSchedule, StationLog
+from app.features.repairs.models import RepairTicket
+from app.features.sessions.models import ClassSchedule, LabSession, StationLog
 from app.features.users.models import User, UserRole
 from app.shared.audit import AuditLog
 
@@ -446,6 +451,99 @@ def create_lab(db: Session, payload: LabRoomCreate, actor: User) -> LabRoom:
     db.commit()
     db.refresh(lab)
     return lab
+
+
+def delete_lab(db: Session, lab_id: int, actor: User) -> None:
+    lab = db.get(LabRoom, lab_id)
+    if not lab:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab room not found")
+
+    station_ids = list(
+        db.scalars(
+            select(LabStation.id).where(LabStation.lab_room_id == lab.id)
+        ).all()
+    )
+    reservation_ids = list(
+        db.scalars(
+            select(LabReservation.id).where(LabReservation.lab_room_id == lab.id)
+        ).all()
+    )
+    session_ids = list(
+        db.scalars(
+            select(LabSession.id).where(LabSession.lab_room_id == lab.id)
+        ).all()
+    )
+    count_ids = list(
+        db.scalars(
+            select(InventoryCount.id).where(InventoryCount.lab_room_id == lab.id)
+        ).all()
+    )
+
+    if station_ids:
+        db.execute(
+            update(Asset)
+            .where(Asset.station_id.in_(station_ids))
+            .values(station_id=None)
+        )
+        db.execute(
+            update(RepairTicket)
+            .where(RepairTicket.station_id.in_(station_ids))
+            .values(station_id=None)
+        )
+        db.execute(
+            delete(StationLog).where(StationLog.station_id.in_(station_ids))
+        )
+        db.execute(
+            delete(LabStation).where(LabStation.id.in_(station_ids))
+        )
+
+    db.execute(
+        update(Asset)
+        .where(Asset.lab_room_id == lab.id)
+        .values(lab_room_id=None)
+    )
+    db.execute(
+        update(Consumable)
+        .where(Consumable.lab_room_id == lab.id)
+        .values(lab_room_id=None)
+    )
+
+    if reservation_ids:
+        db.execute(
+            update(BorrowRequest)
+            .where(BorrowRequest.reservation_id.in_(reservation_ids))
+            .values(reservation_id=None)
+        )
+        db.execute(
+            delete(LabReservation).where(LabReservation.id.in_(reservation_ids))
+        )
+
+    if session_ids:
+        db.execute(
+            delete(StationLog).where(StationLog.session_id.in_(session_ids))
+        )
+        db.execute(delete(LabSession).where(LabSession.id.in_(session_ids)))
+
+    if count_ids:
+        db.execute(delete(CountItem).where(CountItem.count_id.in_(count_ids)))
+        db.execute(
+            delete(InventoryCount).where(InventoryCount.id.in_(count_ids))
+        )
+
+    db.execute(
+        delete(ClassSchedule).where(ClassSchedule.room_code == lab.code)
+    )
+    db.add(
+        AuditLog(
+            actor_id=actor.id,
+            action="LAB_DELETED",
+            entity_type="lab_room",
+            entity_id=lab.id,
+            details=f"Deleted lab {lab.code} and its room-specific records",
+        )
+    )
+    db.delete(lab)
+    db.commit()
 
 
 def create_station(db: Session, lab_id: int, payload: LabStationCreate, actor: User) -> LabStation:

@@ -18,6 +18,9 @@ import {
   X,
 } from 'lucide-react'
 import api from '../../api/client'
+import { DatePicker } from '../../components/ui/DatePicker'
+import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { MAC_ADDRESS_PATTERN } from '../../utils/validation'
 import { useAuth } from '../../hooks/useAuth'
 import { ROLES } from '../../utils/roles'
 import { AssetFormModal } from './AssetFormModal'
@@ -33,7 +36,7 @@ import {
   formatAcquisitionCost,
   formatLabDeploymentName,
   formatLabRoomName,
-  formatInventoryCategoryOption,
+  getInventoryCategoryExamples,
   formatInventoryDate,
   getInventoryCondition,
   getInventoryStatus,
@@ -883,6 +886,7 @@ export function AssetsListPage() {
                 <input
                   type="search"
                   value={search}
+                  maxLength={255}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search tag, item, serial, MAC, department…"
                   className={`${inputClass} w-full pl-9`}
@@ -993,34 +997,34 @@ export function AssetsListPage() {
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       <label className="block text-xs font-semibold text-evergreen">
                         Condition
-                        <select
+                        <DropdownSelect
                           value={conditionFilter}
-                          onChange={(event) => setConditionFilter(event.target.value)}
+                          onValueChange={setConditionFilter}
                           className={`${inputClass} mt-1 w-full`}
                         >
                           <option value="">All conditions</option>
                           {INVENTORY_CONDITION_OPTIONS.map(({ value, label }) => (
                             <option key={value} value={value}>{label}</option>
                           ))}
-                        </select>
+                        </DropdownSelect>
                       </label>
                       <fieldset className="min-w-0">
                         <legend className="text-xs font-semibold text-evergreen">Acquisition date (From – To)</legend>
                         <div className="mt-1 grid grid-cols-2 gap-2">
-                          <input
-                            type="date"
+                          <DatePicker
+                            label="Acquisition date from"
                             aria-label="Acquisition date from"
                             value={acquisitionDateFrom}
-                            max={acquisitionDateTo || undefined}
-                            onChange={(event) => setAcquisitionDateFrom(event.target.value)}
+                            maxDate={acquisitionDateTo || undefined}
+                            onValueChange={setAcquisitionDateFrom}
                             className={`${inputClass} w-full`}
                           />
-                          <input
-                            type="date"
+                          <DatePicker
+                            label="Acquisition date to"
                             aria-label="Acquisition date to"
                             value={acquisitionDateTo}
-                            min={acquisitionDateFrom || undefined}
-                            onChange={(event) => setAcquisitionDateTo(event.target.value)}
+                            minDate={acquisitionDateFrom || undefined}
+                            onValueChange={setAcquisitionDateTo}
                             className={`${inputClass} w-full`}
                           />
                         </div>
@@ -1028,29 +1032,29 @@ export function AssetsListPage() {
                       <fieldset className="min-w-0">
                         <legend className="text-xs font-semibold text-evergreen">Last Physical Check (From – To)</legend>
                         <div className="mt-1 grid grid-cols-2 gap-2">
-                          <input
-                            type="date"
+                          <DatePicker
+                            label="Last Physical Check from"
                             aria-label="Last Physical Check from"
                             value={lastPhysicalCheckFrom}
-                            max={lastPhysicalCheckTo || undefined}
-                            onChange={(event) => setLastPhysicalCheckFrom(event.target.value)}
+                            maxDate={lastPhysicalCheckTo || undefined}
+                            onValueChange={setLastPhysicalCheckFrom}
                             className={`${inputClass} w-full`}
                           />
-                          <input
-                            type="date"
+                          <DatePicker
+                            label="Last Physical Check to"
                             aria-label="Last Physical Check to"
                             value={lastPhysicalCheckTo}
-                            min={lastPhysicalCheckFrom || undefined}
-                            onChange={(event) => setLastPhysicalCheckTo(event.target.value)}
+                            minDate={lastPhysicalCheckFrom || undefined}
+                            onValueChange={setLastPhysicalCheckTo}
                             className={`${inputClass} w-full`}
                           />
                         </div>
                       </fieldset>
                       <label className="block text-xs font-semibold text-evergreen">
                         Assigned department
-                        <select
+                        <DropdownSelect
                           value={departmentFilter}
-                          onChange={(event) => setDepartmentFilter(event.target.value)}
+                          onValueChange={setDepartmentFilter}
                           className={`${inputClass} mt-1 w-full`}
                         >
                           <option value="">All departments</option>
@@ -1058,13 +1062,13 @@ export function AssetsListPage() {
                           {departmentOptions.map((department) => (
                             <option key={department} value={department}>{department}</option>
                           ))}
-                        </select>
+                        </DropdownSelect>
                       </label>
                       <label className="block text-xs font-semibold text-evergreen">
                         Lab deployment
-                        <select
+                        <DropdownSelect
                           value={labDeploymentFilter}
-                          onChange={(event) => setLabDeploymentFilter(event.target.value)}
+                          onValueChange={setLabDeploymentFilter}
                           className={`${inputClass} mt-1 w-full`}
                         >
                           <option value="">All lab deployments</option>
@@ -1072,7 +1076,7 @@ export function AssetsListPage() {
                           {scheduleLabs.map((lab) => (
                             <option key={lab.id} value={String(lab.id)}>{formatLabDeploymentName(lab)}</option>
                           ))}
-                        </select>
+                        </DropdownSelect>
                       </label>
                     </div>
                   </div>
@@ -1209,6 +1213,10 @@ export function AssetsListPage() {
                             </div>
                           )}
                           <div className="min-h-0 overflow-y-auto bg-white px-4 py-4 sm:px-8">
+                      <form onSubmit={(event) => {
+                        event.preventDefault()
+                        saveAsset(asset)
+                      }}>
                       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                         {INLINE_EDIT_SECTIONS.map(({ title, fields }) => (
                           <section
@@ -1287,7 +1295,8 @@ export function AssetsListPage() {
                                 const options = field === 'category_id'
                                   ? categories.map((category) => ({
                                     value: String(category.id),
-                                    label: formatInventoryCategoryOption(category),
+                                    label: category.name,
+                                    description: getInventoryCategoryExamples(category.name),
                                   }))
                                   : field === 'lab_room_id'
                                     ? scheduleLabs.map((lab) => ({
@@ -1308,6 +1317,7 @@ export function AssetsListPage() {
                                       <textarea
                                         value={draft[field]}
                                         onChange={(event) => updateAssetDraft(asset, field, event.target.value)}
+                                        maxLength={field === 'comments' ? 2000 : 255}
                                         rows={2}
                                         className={`${inputClass} mt-1 w-full ${field === 'comments' && title === 'Assignment & Status' ? 'min-h-0 flex-1 resize-none' : ''}`}
                                       />
@@ -1315,28 +1325,42 @@ export function AssetsListPage() {
                                       field === 'status' ? (
                                         <InventoryStatusSelect
                                           value={draft[field]}
+                                          required
                                           onValueChange={(value) => updateAssetDraft(asset, field, value)}
                                           className={`${inputClass} mt-1 w-full`}
                                         />
                                       ) : (
                                         <InventorySelect
                                           value={draft[field]}
-                                          onChange={(event) => updateAssetDraft(asset, field, event.target.value)}
+                                          onChange={(value) => updateAssetDraft(asset, field, value)}
                                           className={`${inputClass} w-full`}
                                           wrapperClassName="mt-1"
+                                          menuMinWidth={field === 'category_id' ? 320 : 0}
                                         >
                                           {field === 'category_id' && <option value="">No category</option>}
                                           {field === 'lab_room_id' && <option value="">Not assigned to a room</option>}
-                                          {options.map(({ value, label: optionLabel }) => (
-                                            <option key={value} value={value}>{optionLabel}</option>
+                                          {options.map(({ value, label: optionLabel, description }) => (
+                                            <option key={value} value={value} data-description={description}>
+                                              {optionLabel}
+                                            </option>
                                           ))}
                                         </InventorySelect>
                                       )
+                                    ) : type === 'date' ? (
+                                      <DatePicker
+                                        label={label}
+                                        name={field}
+                                        value={draft[field]}
+                                        onValueChange={(value) => updateAssetDraft(asset, field, value)}
+                                        className={`${inputClass} mt-1 w-full`}
+                                      />
                                     ) : (
                                       <input
                                         type={type}
                                         min={type === 'number' ? '0' : undefined}
-                                        maxLength={field === 'asset_tag' ? 60 : undefined}
+                                        maxLength={field === 'asset_tag' ? 60 : field === 'mac_address' ? 17 : 255}
+                                        pattern={field === 'name' ? '.*\\S.*' : field === 'mac_address' ? MAC_ADDRESS_PATTERN.source : undefined}
+                                        title={field === 'mac_address' ? 'Use AA:BB:CC:DD:EE:FF, AA-BB-CC-DD-EE-FF, or 12 plain hexadecimal digits.' : field === 'name' ? 'Enter an asset name (up to 255 characters).' : undefined}
                                         value={draft[field]}
                                         onChange={(event) => updateAssetDraft(asset, field, event.target.value)}
                                         required={field === 'name'}
@@ -1371,8 +1395,7 @@ export function AssetsListPage() {
                             </button>
                           </div>
                           <button
-                            type="button"
-                            onClick={() => saveAsset(asset)}
+                            type="submit"
                             disabled={savingAssetId === asset.id}
                             className="inline-flex items-center gap-1 rounded-lg bg-hunter-green px-3 py-1.5 text-xs font-semibold text-white hover:bg-evergreen disabled:cursor-not-allowed disabled:opacity-60"
                           >
@@ -1380,6 +1403,7 @@ export function AssetsListPage() {
                           </button>
                         </div>
                       )}
+                      </form>
                           </div>
                         </section>
                       </div>

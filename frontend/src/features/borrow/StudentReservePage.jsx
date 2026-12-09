@@ -162,6 +162,7 @@ export function StudentReservePage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState('')
+  const [reservationAccessError, setReservationAccessError] = useState('')
   const [activeModal, setActiveModal] = useState('')
   const [showApprovalWarning, setShowApprovalWarning] = useState(false)
   const [reservationToCancel, setReservationToCancel] = useState(null)
@@ -171,6 +172,7 @@ export function StudentReservePage() {
   const loadData = useCallback(async () => {
     setLoading(true)
     setLoadError('')
+    setReservationAccessError('')
     try {
       const [labsResponse, reservationsResponse] = await Promise.all([
         api.get('/labs'),
@@ -255,14 +257,31 @@ export function StudentReservePage() {
   const pendingReservationCount = reservations.filter(
     (reservation) => reservation.status === 'pending',
   ).length
-  const canContinueToReservation =
-    !loading &&
-    !loadError &&
-    pendingReservationCount < MAX_PENDING_STUDENT_RESERVATIONS
+
+  const handleAddReservation = () => {
+    setReservationAccessError('')
+    if (loadError) {
+      setReservationAccessError(
+        'Unable to check pending reservations. Refresh the page and try again.',
+      )
+      return
+    }
+    if (pendingReservationCount >= MAX_PENDING_STUDENT_RESERVATIONS) {
+      setReservationAccessError(
+        'You have 2 pending reservations. Wait for a decision before adding another.',
+      )
+      return
+    }
+    if (pendingReservationCount === 0) {
+      setShowApprovalWarning(true)
+      return
+    }
+    setActiveModal('reservation')
+  }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={() => setActiveModal('schedules')}
@@ -272,13 +291,22 @@ export function StudentReservePage() {
         </button>
         <button
           type="button"
-          onClick={() => setShowApprovalWarning(true)}
+          onClick={handleAddReservation}
+          disabled={loading}
           className="inline-flex items-center gap-1.5 rounded-lg border border-hunter-green/40 bg-white px-4 py-2.5 text-sm font-semibold text-hunter-green transition hover:bg-lime-cream/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hunter-green focus-visible:ring-offset-2"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           Add Reservation
         </button>
       </div>
+      {reservationAccessError && (
+        <p
+          role="alert"
+          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          {reservationAccessError}
+        </p>
+      )}
 
       <section className="rounded-2xl border border-palm-leaf/25 bg-white p-5 shadow-sm md:p-6">
         <div className="mb-5">
@@ -343,14 +371,8 @@ export function StudentReservePage() {
                   id="reservation-approval-warning-description"
                   className="mt-2 text-sm leading-6 text-hunter-green"
                 >
-                  {loading
-                    ? 'Checking pending reservations…'
-                    : loadError
-                      ? 'Unable to check pending reservations. Refresh and try again.'
-                      : pendingReservationCount >=
-                          MAX_PENDING_STUDENT_RESERVATIONS
-                        ? 'You have 2 pending reservations. Wait for a decision before adding another.'
-                        : `TRIL Advisor review comes first, followed by Custodian approval. Pending: ${pendingReservationCount}/2.`}
+                  TRIL Advisor review comes first, followed by Custodian
+                  approval.
                 </p>
               </div>
               <button
@@ -368,20 +390,18 @@ export function StudentReservePage() {
                 onClick={() => setShowApprovalWarning(false)}
                 className="rounded-lg border border-palm-leaf/40 px-4 py-2 text-sm font-semibold text-evergreen transition hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hunter-green"
               >
-                {canContinueToReservation ? 'Cancel' : 'Close'}
+                Cancel
               </button>
-              {canContinueToReservation && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowApprovalWarning(false)
-                    setActiveModal('reservation')
-                  }}
-                  className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-white transition hover:bg-evergreen focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hunter-green focus-visible:ring-offset-2"
-                >
-                  Continue
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowApprovalWarning(false)
+                  setActiveModal('reservation')
+                }}
+                className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-white transition hover:bg-evergreen focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hunter-green focus-visible:ring-offset-2"
+              >
+                Continue
+              </button>
             </div>
           </section>
         </div>
@@ -584,7 +604,7 @@ export function StudentReservePage() {
                   ) : null}
                 </div>
               ) : (
-                <ClassSessionsPage />
+                <ClassSessionsPage inModal />
               )}
             </div>
           </section>

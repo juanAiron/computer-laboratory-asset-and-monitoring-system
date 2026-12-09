@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ClipboardCheck, X } from 'lucide-react'
 import api from '../../api/client'
+import { DropdownSelect } from '../../components/ui/DropdownSelect'
 
 function getErrorMessage(error, fallback) {
   return error.response?.data?.detail || fallback
@@ -158,6 +159,9 @@ export function InventoryAuditTab() {
                     id="audit-asset-tag"
                     value={assetTag}
                     onChange={(event) => setAssetTag(event.target.value)}
+                    required
+                    maxLength={60}
+                    title="Enter an asset tag of up to 60 characters."
                     autoComplete="off"
                     autoFocus
                     className={inputClass}
@@ -177,14 +181,14 @@ export function InventoryAuditTab() {
             <form onSubmit={startCount} className="space-y-3">
               <label className="block text-xs font-semibold text-evergreen">
                 Laboratory
-                <select value={selectedLab} onChange={(event) => setSelectedLab(event.target.value)} required className={`${inputClass} mt-1`}>
+                <DropdownSelect value={selectedLab} onValueChange={setSelectedLab} required className={`${inputClass} mt-1`}>
                   <option value="" disabled>Select a lab</option>
                   {labs.map((lab) => <option key={lab.id} value={lab.id}>{lab.code} — {lab.name}</option>)}
-                </select>
+                </DropdownSelect>
               </label>
               <label className="block text-xs font-semibold text-evergreen">
                 Notes (optional)
-                <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} className={`${inputClass} mt-1`} />
+                <textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={2000} rows={2} className={`${inputClass} mt-1`} />
               </label>
               <button type="submit" disabled={loading || working || !selectedLab} className="w-full rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                 {working ? 'Starting…' : 'Start audit'}

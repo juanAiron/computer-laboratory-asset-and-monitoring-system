@@ -12,6 +12,9 @@ import {
   X,
 } from 'lucide-react'
 import api from '../../api/client'
+import { DatePicker } from '../../components/ui/DatePicker'
+import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { TimePicker } from '../../components/ui/TimePicker'
 import { LabReservationForm } from '../labs/LabReservationForm'
 import { useAuth } from '../../hooks/useAuth'
 import { ROLES } from '../../utils/roles'
@@ -160,10 +163,10 @@ function BorrowItemForm({ reservations, onClose, onCreated }) {
         {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <label className="block text-xs font-semibold text-evergreen">
           Available equipment
-          <select
+          <DropdownSelect
             required
             value={form.asset_id}
-            onChange={(event) => setForm((current) => ({ ...current, asset_id: event.target.value }))}
+            onValueChange={(value) => setForm((current) => ({ ...current, asset_id: value }))}
             className={inputClass}
           >
             <option value="">{loadingAssets ? 'Loading items…' : 'Select an item'}</option>
@@ -172,16 +175,16 @@ function BorrowItemForm({ reservations, onClose, onCreated }) {
                 {asset.name}{asset.asset_tag ? ` · ${asset.asset_tag}` : ''}{asset.category_name ? ` · ${asset.category_name}` : ''}
               </option>
             ))}
-          </select>
+          </DropdownSelect>
           {!loadingAssets && !assetsError && assets.length === 0 && (
             <span className="mt-1 block font-normal text-hunter-green">No equipment is available to request right now.</span>
           )}
         </label>
         <label className="block text-xs font-semibold text-evergreen">
           Link to an approved lab reservation <span className="font-normal text-hunter-green">(optional)</span>
-          <select
+          <DropdownSelect
             value={form.reservation_id}
-            onChange={(event) => setForm((current) => ({ ...current, reservation_id: event.target.value }))}
+            onValueChange={(value) => setForm((current) => ({ ...current, reservation_id: value }))}
             className={inputClass}
           >
             <option value="">No linked reservation</option>
@@ -190,18 +193,40 @@ function BorrowItemForm({ reservations, onClose, onCreated }) {
                 {reservation.lab_code} · {reservation.course_name} · {formatDateTime(reservation.start_at)}
               </option>
             ))}
-          </select>
+          </DropdownSelect>
         </label>
         <label className="block text-xs font-semibold text-evergreen">
           Return by
-          <input
-            type="datetime-local"
-            required
-            min={toLocalDateTimeValue(new Date())}
-            value={form.requested_due_at}
-            onChange={(event) => setForm((current) => ({ ...current, requested_due_at: event.target.value }))}
-            className={inputClass}
-          />
+          <div className="grid grid-cols-2 gap-2">
+            <DatePicker
+              id="borrow-due-date"
+              label="Return date"
+              value={form.requested_due_at.slice(0, 10)}
+              minDate={toLocalDateTimeValue(new Date()).slice(0, 10)}
+              required
+              onValueChange={(date) =>
+                setForm((current) => ({
+                  ...current,
+                  requested_due_at: `${date}T${current.requested_due_at.slice(11, 16)}`,
+                }))
+              }
+              className={inputClass}
+            />
+            <TimePicker
+              id="borrow-due-time"
+              label="Return time"
+              value={form.requested_due_at.slice(11, 16)}
+              maxTime="23:59"
+              stepMinutes={1}
+              required
+              onChange={(time) =>
+                setForm((current) => ({
+                  ...current,
+                  requested_due_at: `${current.requested_due_at.slice(0, 10)}T${time}`,
+                }))
+              }
+            />
+          </div>
         </label>
         <label className="block text-xs font-semibold text-evergreen">
           Reason for borrowing
@@ -209,9 +234,15 @@ function BorrowItemForm({ reservations, onClose, onCreated }) {
             required
             minLength={5}
             maxLength={2000}
+            title="Describe the reason in at least 5 characters."
             rows={3}
             value={form.reason}
             onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))}
+            onInput={(event) => event.currentTarget.setCustomValidity(
+              event.currentTarget.value.trim().length < 5
+                ? 'Enter a reason in at least 5 non-space characters.'
+                : '',
+            )}
             placeholder="Tell staff how the item will be used."
             className={`${inputClass} resize-y`}
           />

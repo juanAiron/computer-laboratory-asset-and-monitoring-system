@@ -2,13 +2,25 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.features.assets.models import (
     AssetCondition,
     AssetEditRequestStatus,
     AssetStatus,
 )
+
+MAC_ADDRESS_PATTERN = (
+    r"^(?:[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}"
+    r"|[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}"
+    r"|[0-9A-Fa-f]{12})$"
+)
+
+
+def normalize_optional_mac_address(value: object) -> object:
+    if isinstance(value, str):
+        return value.strip() or None
+    return value
 
 
 class CategoryCreate(BaseModel):
@@ -32,7 +44,11 @@ class AssetCreate(BaseModel):
     motherboard: str | None = Field(default=None, max_length=150)
     video_card: str | None = Field(default=None, max_length=150)
     specs: str | None = None
-    mac_address: str | None = Field(default=None, max_length=50)
+    mac_address: str | None = Field(
+        default=None,
+        max_length=50,
+        pattern=MAC_ADDRESS_PATTERN,
+    )
     operating_system: str | None = Field(default=None, max_length=150)
     processor: str | None = Field(default=None, max_length=150)
     ram: str | None = Field(default=None, max_length=50)
@@ -48,6 +64,11 @@ class AssetCreate(BaseModel):
     status: AssetStatus = AssetStatus.AVAILABLE
     condition: AssetCondition = AssetCondition.WORKING
 
+    @field_validator("mac_address", mode="before")
+    @classmethod
+    def normalize_mac_address(cls, value):
+        return normalize_optional_mac_address(value)
+
 
 class AssetUpdate(BaseModel):
     asset_tag: str | None = Field(default=None, min_length=1, max_length=60)
@@ -57,7 +78,11 @@ class AssetUpdate(BaseModel):
     motherboard: str | None = Field(default=None, max_length=150)
     video_card: str | None = Field(default=None, max_length=150)
     specs: str | None = None
-    mac_address: str | None = Field(default=None, max_length=50)
+    mac_address: str | None = Field(
+        default=None,
+        max_length=50,
+        pattern=MAC_ADDRESS_PATTERN,
+    )
     operating_system: str | None = Field(default=None, max_length=150)
     processor: str | None = Field(default=None, max_length=150)
     ram: str | None = Field(default=None, max_length=50)
@@ -72,6 +97,11 @@ class AssetUpdate(BaseModel):
     station_id: int | None = None
     status: AssetStatus | None = None
     condition: AssetCondition | None = None
+
+    @field_validator("mac_address", mode="before")
+    @classmethod
+    def normalize_mac_address(cls, value):
+        return normalize_optional_mac_address(value)
 
 
 class AssetResponse(BaseModel):
