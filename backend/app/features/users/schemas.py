@@ -16,8 +16,12 @@ class UserCreate(BaseModel):
     password: str | None = None
 
     @model_validator(mode="after")
-    def validate_role_auth_rules(self):
+    def validate_role_and_course_rules(self):
         self.email = self.email.lower().strip()
+        if self.course_year is not None:
+            self.course_year = self.course_year.strip() or None
+        if self.role == UserRole.STUDENT and not self.course_year:
+            raise ValueError("Course and year are required for student accounts.")
         if self.role in GOOGLE_ONLY_ROLES:
             if not self.email.endswith(f"@{settings.ALLOWED_EMAIL_DOMAIN}"):
                 raise ValueError(f"{self.role.value} accounts must end with @{settings.ALLOWED_EMAIL_DOMAIN}")

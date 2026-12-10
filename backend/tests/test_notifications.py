@@ -32,24 +32,37 @@ def _audit(actor_id: int, action: str, entity_type: str, entity_id: int = 1):
     )
 
 
-def test_super_admin_gets_categorized_activity_and_separate_inactive_count():
+def test_administrator_gets_categorized_activity_and_separate_inactive_count():
     engine = _database()
     with Session(engine) as db:
         admin = User(
-            email="admin@example.test",
-            full_name="Super Admin",
+            email="super-admin@example.test",
+            full_name="Super Administrator",
             role=UserRole.SUPER_ADMIN,
+        )
+        administrator = User(
+            email="administrator@example.test",
+            full_name="Administrator",
+            role=UserRole.ADMINISTRATOR,
         )
         actor = User(
             email="actor@example.test",
             full_name="Lab Custodian",
             role=UserRole.CUSTODIAN,
         )
-        db.add_all([admin, actor])
+        db.add_all([admin, administrator, actor])
         db.flush()
         db.add_all(
             NotificationReadState(
                 user_id=admin.id,
+                category=category,
+                last_seen_audit_id=0,
+            )
+            for category in service.CATEGORY_LABELS
+        )
+        db.add_all(
+            NotificationReadState(
+                user_id=administrator.id,
                 category=category,
                 last_seen_audit_id=0,
             )
@@ -76,16 +89,21 @@ def test_super_admin_gets_categorized_activity_and_separate_inactive_count():
         db.commit()
 
         overview = service.get_notification_overview(db, admin)
+        administrator_overview = service.get_notification_overview(db, administrator)
         counts = {item["category"]: item["unread_count"] for item in overview["categories"]}
 
         assert overview["inactive_account_count"] == 1
         assert overview["unread_activity_count"] == 3
+        assert administrator_overview["inactive_account_count"] == 1
+        assert administrator_overview["unread_activity_count"] == 3
         assert counts["assets"] == 1
         assert counts["equipment"] == 1
         assert counts["accounts"] == 1
         asset_activity = service.list_activity(db, admin, "assets")
+        administrator_activity = service.list_activity(db, administrator, "assets")
         assert len(asset_activity) == 1
         assert asset_activity[0]["is_read"] is False
+        assert len(administrator_activity) == 1
 
         service.mark_activity_read(db, admin, "assets", asset_activity[0]["id"])
         refreshed = service.get_notification_overview(db, admin)

@@ -66,7 +66,7 @@ def test_reactivation_resets_login_clock_and_resolves_review():
     with Session(engine) as db:
         admin = User(
             email="admin@example.test",
-            full_name="Super Admin",
+            full_name="Administrator",
             role=UserRole.SUPER_ADMIN,
         )
         inactive = User(
@@ -102,7 +102,7 @@ def test_anonymizing_account_keeps_foreign_key_history_and_admin_snapshot():
     with Session(engine) as db:
         admin = User(
             email="admin@example.test",
-            full_name="Super Admin",
+            full_name="Administrator",
             role=UserRole.SUPER_ADMIN,
         )
         inactive = User(

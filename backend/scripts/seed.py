@@ -17,7 +17,7 @@ SAMPLE_USERS = [
     {
         "id_number": "SUPER-001",
         "email": settings.SUPER_ADMIN_EMAIL.lower().strip(),
-        "full_name": "System Super Administrator",
+        "full_name": "Super Administrator",
         "role": UserRole.SUPER_ADMIN,
         "password": settings.SUPER_ADMIN_PASSWORD,
     },

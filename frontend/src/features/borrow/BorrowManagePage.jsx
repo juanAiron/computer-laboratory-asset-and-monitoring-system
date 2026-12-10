@@ -66,8 +66,18 @@ function ReviewActions({ busy, onApprove, onDeny }) {
 
 export function BorrowManagePage() {
   const { user } = useAuth()
-  const canReview = [ROLES.SUPER_ADMIN, ROLES.TRIL_ADMIN, ROLES.CUSTODIAN].includes(user?.role)
-  const canReturn = [ROLES.SUPER_ADMIN, ROLES.TRIL_ADMIN, ROLES.CUSTODIAN].includes(user?.role)
+  const canReview = [
+    ROLES.SUPER_ADMIN,
+    ROLES.ADMINISTRATOR,
+    ROLES.TRIL_ADMIN,
+    ROLES.CUSTODIAN,
+  ].includes(user?.role)
+  const canReturn = [
+    ROLES.SUPER_ADMIN,
+    ROLES.ADMINISTRATOR,
+    ROLES.TRIL_ADMIN,
+    ROLES.CUSTODIAN,
+  ].includes(user?.role)
   const [activeTab, setActiveTab] = useState('labs')
   const [labRequests, setLabRequests] = useState([])
   const [borrowRequests, setBorrowRequests] = useState([])

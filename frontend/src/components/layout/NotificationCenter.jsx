@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import api from '../../api/client'
-import { ROLE_LABELS, ROLES } from '../../utils/roles'
+import { hasAdminAccess, ROLE_LABELS } from '../../utils/roles'
 import { UserInactivityReviewPanel } from '../../features/users/UserInactivityReviewPanel'
 
 const CATEGORY_LABELS = {
@@ -340,7 +340,7 @@ export function NotificationCenter({ user }) {
                 <p className="text-sm text-hunter-green">Loading notifications…</p>
               ) : (
                 <ul className="divide-y divide-palm-leaf/25 border-y border-palm-leaf/25">
-                  {user?.role === ROLES.SUPER_ADMIN && overview.inactive_account_count > 0 && (
+                  {hasAdminAccess(user) && overview.inactive_account_count > 0 && (
                     <li>
                       <button
                         type="button"
@@ -417,7 +417,7 @@ export function NotificationCenter({ user }) {
                 </ul>
               )}
               <p className="mt-4 text-xs text-hunter-green">
-                Categories are shown with each activity. Super Administrators see all recorded activity.
+                Categories are shown with each activity. Administrators see all recorded activity.
               </p>
             </div>
             <footer className="flex justify-end border-t border-palm-leaf/20 p-4">

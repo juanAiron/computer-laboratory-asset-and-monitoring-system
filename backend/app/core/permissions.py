@@ -71,7 +71,8 @@ def _get_current_user(
 def require_role(*allowed_roles: UserRole) -> Callable[[User], User]:
     """Dependency factory restricting an endpoint to specific UserRoles."""
     def role_checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role != UserRole.SUPER_ADMIN and current_user.role not in allowed_roles:
+        admin_roles = (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR)
+        if current_user.role not in admin_roles and current_user.role not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied. Required role: {[r.value for r in allowed_roles]}",

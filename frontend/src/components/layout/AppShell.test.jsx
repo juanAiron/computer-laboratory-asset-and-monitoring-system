@@ -15,7 +15,7 @@ vi.mock('../../api/client', () => ({
 
 vi.mock('../../hooks/useAuth', () => ({
   useAuth: () => ({
-    user: { id: 1, role: 'super_admin', full_name: 'Super Admin' },
+    user: { id: 1, role: 'super_admin', full_name: 'Super Administrator' },
     logout: vi.fn(),
   }),
 }))

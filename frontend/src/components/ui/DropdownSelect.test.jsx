@@ -118,6 +118,24 @@ describe("DropdownSelect", () => {
     expect(screen.getByRole("listbox").style.width).toBe("320px");
   });
 
+  it("allows a custom trigger width when full width is disabled", () => {
+    render(
+      <DropdownSelect
+        value="student"
+        onValueChange={vi.fn()}
+        aria-label="Role"
+        fullWidth={false}
+        className="w-[168px]"
+      >
+        <option value="student">Student</option>
+      </DropdownSelect>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Role" });
+    expect(trigger.classList.contains("w-[168px]")).toBe(true);
+    expect(trigger.classList.contains("w-auto")).toBe(false);
+  });
+
   it("reports required-selection failures beside the custom dropdown", () => {
     const { container } = render(
       <DropdownSelect

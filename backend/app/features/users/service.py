@@ -61,6 +61,12 @@ def get_instructor_profile(db: Session, instructor_id: int) -> User:
 
 
 def create_user(db: Session, payload: UserCreate, actor: User) -> User:
+    if payload.role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR) and actor.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Administrators can create administrator accounts.",
+        )
+
     if db.scalar(select(User).where(User.email == payload.email)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
@@ -85,7 +91,7 @@ def create_user(db: Session, payload: UserCreate, actor: User) -> User:
             action="USER_CREATED",
             entity_type="user",
             entity_id=user.id,
-            details=f"Registered {user.email} as {user.role.value}",
+            details=f"Registered {user.email} as {user.role.display_name}",
         )
     )
     db.commit()
@@ -97,6 +103,28 @@ def update_user(db: Session, user_id: int, payload: UserUpdate, actor: User) -> 
     user = db.get(User, user_id)
     if not user or user.is_archived:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if payload.role is not None:
+        if actor.role == UserRole.ADMINISTRATOR:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrators cannot change user roles.",
+            )
+        if user.id == actor.id and payload.role != actor.role:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="You cannot change your own role.",
+            )
+        if user.role == UserRole.SUPER_ADMIN and actor.role != UserRole.SUPER_ADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Super Administrators can change a Super Administrator role.",
+            )
+        if payload.role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR) and actor.role != UserRole.SUPER_ADMIN:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Super Administrators can assign administrator roles.",
+            )
 
     if payload.id_number is not None:
         user.id_number = payload.id_number
@@ -166,7 +194,7 @@ def reset_user_password(db: Session, user_id: int, actor: User) -> str:
             action="USER_PASSWORD_RESET_BY_ADMIN",
             entity_type="user",
             entity_id=user.id,
-            details="Super Administrator reset the local password; a change is required at next sign-in.",
+            details=f"{actor.role.display_name} reset the local password; a change is required at next sign-in.",
         )
     )
     db.commit()
@@ -190,6 +218,12 @@ def _anonymize_user(user: User, anonymized_at: datetime) -> None:
 
 
 def delete_user_account(db: Session, user_id: int, actor: User) -> None:
+    if actor.role == UserRole.ADMINISTRATOR:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrators cannot delete user accounts.",
+        )
+
     if user_id == actor.id:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -226,7 +260,7 @@ def delete_user_account(db: Session, user_id: int, actor: User) -> None:
             action="USER_ACCOUNT_ANONYMIZED",
             entity_type="user",
             entity_id=user.id,
-            details="Super Administrator anonymized the account; linked records and audit history were retained.",
+            details=f"{actor.role.display_name} anonymized the account; linked records and audit history were retained.",
         )
     )
     db.commit()
@@ -340,11 +374,11 @@ def resolve_inactivity_review(
         user.last_login_at = reviewed_at
         user.token_version += 1
         audit_action = "USER_REACTIVATED_AFTER_INACTIVITY"
-        audit_details = "Super Administrator reactivated the account and reset its inactivity period."
+        audit_details = f"{actor.role.display_name} reactivated the account and reset its inactivity period."
     else:
         _anonymize_user(user, reviewed_at)
         audit_action = "USER_ANONYMIZED_AFTER_INACTIVITY"
-        audit_details = "Super Administrator anonymized the account; linked records and audit history were retained."
+        audit_details = f"{actor.role.display_name} anonymized the account; linked records and audit history were retained."
 
     db.add(
         AuditLog(
@@ -490,6 +524,10 @@ def import_users_csv(db: Session, file_bytes: bytes, actor: User) -> CSVImportRe
             role = UserRole(raw_role)
         except ValueError:
             errors.append(f"Row {row_num}: Invalid role '{raw_role}'")
+            continue
+
+        if role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR) and actor.role != UserRole.SUPER_ADMIN:
+            errors.append(f"Row {row_num}: Only Super Administrators can assign administrator roles")
             continue
 
         is_enrolled = enrollment_status == "enrolled"

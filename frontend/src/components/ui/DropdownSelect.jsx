@@ -173,7 +173,7 @@ export function DropdownSelect({
         aria-invalid={isInvalid || undefined}
         disabled={disabled}
         onClick={() => setIsOpen((open) => !open)}
-        className={`theme-dropdown-trigger ${fullWidth ? "w-full" : "w-auto"} ${className}`}
+        className={`theme-dropdown-trigger ${fullWidth ? "w-full" : ""} ${className}`}
       >
         <span className="min-w-0 flex-1 truncate text-left">
           {selectedOption?.label ?? selectedValue}

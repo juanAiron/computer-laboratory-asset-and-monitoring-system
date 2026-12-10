@@ -53,9 +53,22 @@ def schedule_api():
     )
     super_admin = User(
         email="admin@example.test",
-        full_name="Super Admin",
+        full_name="Super Administrator",
         role=UserRole.SUPER_ADMIN,
     )
+    administrator = User(
+        email="administrator@example.test",
+        full_name="Administrator",
+        role=UserRole.ADMINISTRATOR,
+    )
+    custodians = [
+        User(
+            email=f"custodian-{number}@example.test",
+            full_name=f"Custodian {number}",
+            role=UserRole.CUSTODIAN,
+        )
+        for number in (1, 2, 3)
+    ]
     schedule_rooms = [
         LabRoom(code=code, name=name)
         for code, name in (
@@ -76,10 +89,24 @@ def schedule_api():
             ("D725", "D725"),
         )
     ]
-    db.add_all([department_head, student, instructor, inactive_instructor, super_admin, *schedule_rooms])
+    db.add_all([
+        department_head,
+        student,
+        instructor,
+        inactive_instructor,
+        super_admin,
+        administrator,
+        *custodians,
+        *schedule_rooms,
+    ])
     db.commit()
 
-    active_user = {"user": student, "super_admin": super_admin}
+    active_user = {
+        "user": student,
+        "super_admin": super_admin,
+        "administrator": administrator,
+        "custodians": custodians,
+    }
     app = FastAPI()
     app.include_router(labs_router, prefix="/api/v1")
     app.include_router(sessions_router, prefix="/api/v1")
@@ -93,6 +120,52 @@ def schedule_api():
     db.close()
     Base.metadata.drop_all(engine)
     engine.dispose()
+
+
+def test_floor_custodians_support_multiple_assignments_and_super_admin_only_changes(schedule_api):
+    client, active_user, *_ = schedule_api
+    floor_number = 5
+
+    initial = client.get("/api/v1/sessions/floor-custodians")
+    assert initial.status_code == 200
+    floor = next(entry for entry in initial.json() if entry["floor_number"] == floor_number)
+    assert floor["custodians"] == []
+
+    custodian_ids = [custodian.id for custodian in active_user["custodians"][:2]]
+    payload = {"custodian_ids": custodian_ids}
+    active_user["user"] = active_user["administrator"]
+    denied = client.put(
+        f"/api/v1/sessions/floor-custodians/{floor_number}",
+        json=payload,
+    )
+    assert denied.status_code == 403
+
+    active_user["user"] = active_user["super_admin"]
+    updated = client.put(
+        f"/api/v1/sessions/floor-custodians/{floor_number}",
+        json=payload,
+    )
+    assert updated.status_code == 200
+    assert [custodian["id"] for custodian in updated.json()["custodians"]] == custodian_ids
+
+    listed = client.get("/api/v1/sessions/floor-custodians")
+    floor = next(entry for entry in listed.json() if entry["floor_number"] == floor_number)
+    assert [custodian["full_name"] for custodian in floor["custodians"]] == [
+        "Custodian 1",
+        "Custodian 2",
+    ]
+
+    duplicate = client.put(
+        f"/api/v1/sessions/floor-custodians/{floor_number}",
+        json={"custodian_ids": [custodian_ids[0], custodian_ids[0]]},
+    )
+    assert duplicate.status_code == 422
+
+    invalid_role = client.put(
+        f"/api/v1/sessions/floor-custodians/{floor_number}",
+        json={"custodian_ids": [active_user["user"].id]},
+    )
+    assert invalid_role.status_code == 422
 
 
 def test_department_head_can_manage_schedules_but_student_cannot(schedule_api):
@@ -179,7 +252,7 @@ def test_department_head_can_schedule_new_fourth_floor_rooms(schedule_api, room_
     assert created.json()[0]["room_code"] == room_code
 
 
-def test_only_super_admin_can_add_rooms_available_for_scheduling(schedule_api):
+def test_only_administrators_can_add_rooms_available_for_scheduling(schedule_api):
     client, active_user, department_head, instructor, _ = schedule_api
     room = {"code": "D999", "name": "New Lab", "capacity": 30}
 

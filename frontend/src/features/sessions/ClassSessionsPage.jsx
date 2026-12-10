@@ -6,6 +6,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Users,
   X,
 } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -16,7 +17,7 @@ import { PopupPresence } from "../../components/ui/PopupPresence";
 import { InstructorAvatar } from "../instructors/InstructorAvatar";
 import { useAuth } from "../../hooks/useAuth";
 import { useTranslation } from "../../utils/i18n";
-import { ROLES } from "../../utils/roles";
+import { hasAdminAccess, ROLES } from "../../utils/roles";
 
 const DAYS = [
   "Monday",
@@ -443,9 +444,9 @@ export function ClassSessionsPage({ inModal = false } = {}) {
   const { user } = useAuth();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const canEdit =
-    user?.role === ROLES.DEPT_HEAD || user?.role === ROLES.SUPER_ADMIN;
-  const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN;
+  const canEdit = user?.role === ROLES.DEPT_HEAD || hasAdminAccess(user);
+  const isSuperAdmin = hasAdminAccess(user);
+  const canManageFloorCustodians = user?.role === ROLES.SUPER_ADMIN;
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [selectedFloor, setSelectedFloor] = useState(DEFAULT_FLOOR);
   const [formOpen, setFormOpen] = useState(false);
@@ -463,6 +464,10 @@ export function ClassSessionsPage({ inModal = false } = {}) {
   const [roomErrorMessage, setRoomErrorMessage] = useState("");
   const [roomToDelete, setRoomToDelete] = useState(null);
   const [roomDeleteError, setRoomDeleteError] = useState("");
+  const [floorCustodianManagerOpen, setFloorCustodianManagerOpen] =
+    useState(false);
+  const [selectedCustodianIds, setSelectedCustodianIds] = useState([]);
+  const [floorCustodianError, setFloorCustodianError] = useState("");
   const [codeFieldsTouched, setCodeFieldsTouched] = useState({
     class_code: false,
     course_number: false,
@@ -486,6 +491,17 @@ export function ClassSessionsPage({ inModal = false } = {}) {
     queryKey: ["labs"],
     queryFn: async () => (await api.get("/labs")).data,
   });
+  const floorCustodiansQuery = useQuery({
+    queryKey: ["floor-custodians"],
+    queryFn: async () => (await api.get("/sessions/floor-custodians")).data,
+  });
+  const custodianOptionsQuery = useQuery({
+    queryKey: ["floor-custodian-options"],
+    queryFn: async () => (
+      await api.get("/users", { params: { role: ROLES.CUSTODIAN } })
+    ).data.filter((account) => account.is_active),
+    enabled: canManageFloorCustodians && floorCustodianManagerOpen,
+  });
   const classrooms = useMemo(
     () =>
       (labsQuery.data || [])
@@ -500,6 +516,10 @@ export function ClassSessionsPage({ inModal = false } = {}) {
         .map((id) => ({ id, label: getFloorLabel(id) })),
     [classrooms],
   );
+  const currentFloorCustodians = (
+    floorCustodiansQuery.data || []
+  ).find((assignment) => String(assignment.floor_number) === selectedFloor)
+    ?.custodians || [];
 
   useEffect(() => {
     if (
@@ -591,6 +611,25 @@ export function ClassSessionsPage({ inModal = false } = {}) {
     },
   });
 
+  const saveFloorCustodiansMutation = useMutation({
+    mutationFn: async () => api.put(
+      `/sessions/floor-custodians/${selectedFloor}`,
+      {
+        custodian_ids: selectedCustodianIds.map(Number),
+      },
+    ),
+    onSuccess: async () => {
+      setFloorCustodianManagerOpen(false);
+      setFloorCustodianError("");
+      await queryClient.invalidateQueries({ queryKey: ["floor-custodians"] });
+    },
+    onError: (error) => {
+      setFloorCustodianError(
+        getErrorMessage(error, t("Unable to save floor custodians.")),
+      );
+    },
+  });
+
   const handleAddRoom = (event) => {
     event.preventDefault();
     addRoomMutation.mutate({
@@ -603,6 +642,7 @@ export function ClassSessionsPage({ inModal = false } = {}) {
   const handleSelectRoom = (room) => {
     setSelectedRoom(room);
     if (room) setSelectedFloor(getRoomFloor(room));
+    setFloorCustodianManagerOpen(false);
     setFormOpen(false);
     setEditingSchedule(null);
     setViewingSchedule(null);
@@ -611,12 +651,35 @@ export function ClassSessionsPage({ inModal = false } = {}) {
 
   const handleSelectFloor = (floorId) => {
     setSelectedFloor(floorId);
+    setFloorCustodianManagerOpen(false);
     const firstRoomOnFloor = classrooms.find(
       (room) => getRoomFloor(room.code) === floorId,
     );
     if (firstRoomOnFloor && firstRoomOnFloor.code !== selectedRoom) {
       handleSelectRoom(firstRoomOnFloor.code);
     }
+  };
+
+  const openFloorCustodianManager = () => {
+    setSelectedCustodianIds(
+      currentFloorCustodians.map((custodian) => String(custodian.id)),
+    );
+    setFloorCustodianError("");
+    setFloorCustodianManagerOpen(true);
+  };
+
+  const toggleCustodianSelection = (custodianId) => {
+    setSelectedCustodianIds((current) => (
+      current.includes(custodianId)
+        ? current.filter((id) => id !== custodianId)
+        : [...current, custodianId]
+    ));
+  };
+
+  const handleSaveFloorCustodians = (event) => {
+    event.preventDefault();
+    setFloorCustodianError("");
+    saveFloorCustodiansMutation.mutate();
   };
 
   useEffect(() => {
@@ -898,13 +961,63 @@ export function ClassSessionsPage({ inModal = false } = {}) {
         {selectedRoom ? (
           <>
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-lime-cream text-evergreen">
-                  <CalendarDays className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <h2 className="text-lg font-semibold text-evergreen">
-                  {classrooms.find((room) => room.code === selectedRoom)?.title || selectedRoom}
-                </h2>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-lime-cream text-evergreen">
+                    <CalendarDays className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h2 className="text-lg font-semibold text-evergreen">
+                    {classrooms.find((room) => room.code === selectedRoom)?.title || selectedRoom}
+                  </h2>
+                </div>
+                {floorCategories.some((floor) => floor.id === selectedFloor) && (
+                  <section
+                    aria-label={t("Floor custodians")}
+                    className="flex min-w-0 flex-wrap items-center gap-3 border-l border-palm-leaf/30 pl-4"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-hunter-green">
+                        {t("Floor custodians")}
+                      </p>
+                      {floorCustodiansQuery.isLoading ? (
+                        <p className="mt-1 text-sm text-hunter-green">
+                          {t("Loading floor custodians...")}
+                        </p>
+                      ) : floorCustodiansQuery.isError ? (
+                        <p role="alert" className="mt-1 text-sm text-red-700">
+                          {t("Unable to load floor custodians.")}
+                        </p>
+                      ) : currentFloorCustodians.length ? (
+                        <p className="mt-1 max-w-[360px] whitespace-normal text-sm font-semibold text-evergreen">
+                          {currentFloorCustodians
+                            .map((custodian) => custodian.full_name)
+                            .join(", ")}
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-sm text-hunter-green">
+                          {t("No custodians assigned")}
+                        </p>
+                      )}
+                    </div>
+                    {canManageFloorCustodians && (
+                      <button
+                        type="button"
+                        disabled={
+                          floorCustodiansQuery.isLoading ||
+                          floorCustodiansQuery.isError
+                        }
+                        onClick={openFloorCustodianManager}
+                        aria-label={`${t("Manage custodians for")} ${t(
+                          getFloorLabel(selectedFloor),
+                        )}`}
+                        className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-semibold text-evergreen hover:bg-cornsilk/60 disabled:opacity-50"
+                      >
+                        <Users className="h-4 w-4" aria-hidden="true" />
+                        {t("Manage custodians")}
+                      </button>
+                    )}
+                  </section>
+                )}
               </div>
               {canEdit && (
                 <button
@@ -1615,6 +1728,135 @@ export function ClassSessionsPage({ inModal = false } = {}) {
           </div>
         )}
       </PopupPresence>
+      {canManageFloorCustodians &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <PopupPresence show={floorCustodianManagerOpen}>
+            {floorCustodianManagerOpen && (
+              <div
+                className="fixed inset-0 z-[120] flex items-center justify-center bg-evergreen/60 p-4"
+                onMouseDown={(event) => {
+                  if (
+                    event.target === event.currentTarget &&
+                    !saveFloorCustodiansMutation.isPending
+                  ) {
+                    setFloorCustodianManagerOpen(false);
+                  }
+                }}
+              >
+                <form
+                  onSubmit={handleSaveFloorCustodians}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="floor-custodian-dialog-title"
+                  className="w-full max-w-lg rounded-2xl border border-palm-leaf/30 bg-white p-5 shadow-2xl md:p-6"
+                >
+                  <div className="mb-4 flex items-start justify-between gap-3">
+                    <div>
+                      <h2
+                        id="floor-custodian-dialog-title"
+                        className="text-lg font-bold text-evergreen"
+                      >
+                        {t("Manage floor custodians")}
+                      </h2>
+                      <p className="mt-1 text-sm text-hunter-green">
+                        {t(getFloorLabel(selectedFloor))}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFloorCustodianManagerOpen(false)}
+                      disabled={saveFloorCustodiansMutation.isPending}
+                      aria-label={t("Close")}
+                      className="rounded-lg p-2 text-hunter-green hover:bg-cornsilk/60 disabled:opacity-50"
+                    >
+                      <X className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <p className="mb-3 text-sm text-hunter-green">
+                    {t("Select all custodians assigned to this floor.")}
+                  </p>
+                  <div
+                    aria-label={t("Available custodians")}
+                    className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-palm-leaf/30 p-2"
+                  >
+                    {custodianOptionsQuery.isLoading ? (
+                      <p className="p-2 text-sm text-hunter-green">
+                        {t("Loading custodians...")}
+                      </p>
+                    ) : custodianOptionsQuery.isError ? (
+                      <p role="alert" className="p-2 text-sm text-red-700">
+                        {getErrorMessage(
+                          custodianOptionsQuery.error,
+                          t("Unable to load custodians."),
+                        )}
+                      </p>
+                    ) : custodianOptionsQuery.data.length === 0 ? (
+                      <p className="p-2 text-sm text-hunter-green">
+                        {t("No active custodians available.")}
+                      </p>
+                    ) : (
+                      custodianOptionsQuery.data.map((custodian) => {
+                        const custodianId = String(custodian.id);
+                        return (
+                          <label
+                            key={custodian.id}
+                            className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 text-sm text-evergreen hover:bg-cornsilk/50"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedCustodianIds.includes(custodianId)}
+                              disabled={saveFloorCustodiansMutation.isPending}
+                              onChange={() =>
+                                toggleCustodianSelection(custodianId)
+                              }
+                              className="h-4 w-4 accent-hunter-green"
+                            />
+                            <span>{custodian.full_name}</span>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+                  {floorCustodianError && (
+                    <p
+                      role="alert"
+                      className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
+                    >
+                      {t(floorCustodianError)}
+                    </p>
+                  )}
+                  <div className="mt-5 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFloorCustodianManagerOpen(false)}
+                      disabled={saveFloorCustodiansMutation.isPending}
+                      className="rounded-lg border border-palm-leaf/40 bg-white px-4 py-2 text-sm font-semibold text-evergreen disabled:opacity-50"
+                    >
+                      {t("Cancel")}
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        saveFloorCustodiansMutation.isPending ||
+                        custodianOptionsQuery.isLoading ||
+                        custodianOptionsQuery.isError
+                      }
+                      className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-white hover:bg-evergreen disabled:opacity-50"
+                    >
+                      {t(
+                        saveFloorCustodiansMutation.isPending
+                          ? "Saving..."
+                          : "Save custodians",
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </PopupPresence>,
+          document.body,
+        )}
       {isSuperAdmin && typeof document !== "undefined" && createPortal(
         <PopupPresence show={roomFormOpen}>
           {roomFormOpen && (

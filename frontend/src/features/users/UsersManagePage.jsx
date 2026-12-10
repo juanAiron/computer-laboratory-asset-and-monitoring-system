@@ -20,21 +20,45 @@ import { StatusSelect } from '../../components/ui/StatusSelect'
 import { InstructorAvatar } from '../instructors/InstructorAvatar'
 import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
-import { ROLE_LABELS, ROLES } from '../../utils/roles'
+import { hasAdminAccess, ROLE_LABELS, ROLES } from '../../utils/roles'
 import { AddUserModal } from './AddUserModal'
 
 const ROLE_FILTERS = [
   { role: ROLES.SUPER_ADMIN, label: ROLE_LABELS[ROLES.SUPER_ADMIN], icon: Shield },
+  { role: ROLES.ADMINISTRATOR, label: ROLE_LABELS[ROLES.ADMINISTRATOR], icon: UserRound },
   { role: ROLES.TRIL_ADMIN, label: ROLE_LABELS[ROLES.TRIL_ADMIN], icon: ClipboardCheck },
   { role: ROLES.DEPT_HEAD, label: ROLE_LABELS[ROLES.DEPT_HEAD], icon: Building2 },
   { role: ROLES.CUSTODIAN, label: ROLE_LABELS[ROLES.CUSTODIAN], icon: Wrench },
   { role: ROLES.INSTRUCTOR, label: ROLE_LABELS[ROLES.INSTRUCTOR], icon: UserRound },
   { role: ROLES.STUDENT, label: ROLE_LABELS[ROLES.STUDENT], icon: GraduationCap },
 ]
-const DEPARTMENT_OPTIONS = ['CIS (TRIL)', 'ISTSD']
+const ROLE_DEPARTMENTS = {
+  [ROLES.SUPER_ADMIN]: 'ISTSD',
+  [ROLES.ADMINISTRATOR]: 'ISTSD',
+  [ROLES.TRIL_ADMIN]: 'CIS (TRIL)',
+  [ROLES.DEPT_HEAD]: 'CIS',
+  [ROLES.CUSTODIAN]: 'ISTSD',
+  [ROLES.INSTRUCTOR]: 'CIS',
+  [ROLES.STUDENT]: 'CIS',
+}
+const DEPARTMENT_OPTIONS = ['CIS', 'CIS (TRIL)', 'ISTSD']
 const USER_STATUS_DOT_CLASSES = {
   active: 'bg-emerald-700',
   inactive: 'bg-gray-500',
+}
+
+function getUserDepartment(account) {
+  return ROLE_DEPARTMENTS[account.role] || account.department?.trim() || ''
+}
+
+function getRequestFailureMessage(reason) {
+  const detail = reason?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    const messages = detail.map((issue) => issue?.msg).filter(Boolean)
+    if (messages.length) return messages.join('; ')
+  }
+  return 'Request failed.'
 }
 
 function formatUserTimestamp(value, includeTime = false) {
@@ -73,8 +97,15 @@ export function UsersManagePage() {
   const [selectedProfile, setSelectedProfile] = useState(null)
   const [pendingUserChange, setPendingUserChange] = useState(null)
   const [confirmingUserChange, setConfirmingUserChange] = useState(false)
+  const [selectedUsersById, setSelectedUsersById] = useState(new Map())
+  const [pendingBulkChange, setPendingBulkChange] = useState(null)
+  const [confirmBulkPasswordReset, setConfirmBulkPasswordReset] = useState(false)
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false)
+  const [bulkProcessing, setBulkProcessing] = useState(false)
+  const [actionNotice, setActionNotice] = useState('')
   const requestVersion = useRef(0)
   const moreFiltersRef = useRef(null)
+  const selectVisibleCheckboxRef = useRef(null)
 
   const loadUsers = useCallback(async (searchTerm = '') => {
     const currentRequest = ++requestVersion.current
@@ -102,6 +133,21 @@ export function UsersManagePage() {
   }, [loadUsers, search])
 
   useEffect(() => {
+    if (!selectedUsersById.size || !users.length) return
+    setSelectedUsersById((current) => {
+      let changed = false
+      const next = new Map(current)
+      for (const account of users) {
+        if (next.has(account.id) && next.get(account.id) !== account) {
+          next.set(account.id, account)
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+  }, [users, selectedUsersById.size])
+
+  useEffect(() => {
     if (!showMoreFilters) return undefined
     const handlePointerDown = (event) => {
       if (!moreFiltersRef.current?.contains(event.target)) setShowMoreFilters(false)
@@ -126,15 +172,38 @@ export function UsersManagePage() {
     if (roleFilter && account.role !== roleFilter) return false
     if (statusFilter === 'active' && !account.is_active) return false
     if (statusFilter === 'inactive' && account.is_active) return false
-    if (departmentFilter === '__unassigned__' && account.department?.trim()) return false
+    const department = getUserDepartment(account)
+    if (departmentFilter === '__unassigned__' && department) return false
     if (departmentFilter && departmentFilter !== '__unassigned__'
-      && account.department?.trim() !== departmentFilter) return false
+      && department !== departmentFilter) return false
     if (courseYearFilter === '__unassigned__' && account.course_year?.trim()) return false
     if (courseYearFilter && courseYearFilter !== '__unassigned__'
       && account.course_year?.trim() !== courseYearFilter) return false
     return true
   }), [users, roleFilter, statusFilter, departmentFilter, courseYearFilter])
+  const selectableVisibleUsers = visibleUsers.filter(
+    (account) => account.role !== ROLES.SUPER_ADMIN,
+  )
   const activeMoreFilterCount = [departmentFilter, courseYearFilter].filter(Boolean).length
+  const selectedAccounts = [...selectedUsersById.values()]
+  const selectedVisibleCount = selectableVisibleUsers.filter(
+    (account) => selectedUsersById.has(account.id),
+  ).length
+  const allVisibleSelected = selectableVisibleUsers.length > 0
+    && selectedVisibleCount === selectableVisibleUsers.length
+  const hiddenSelectionCount = selectedAccounts.length - selectedVisibleCount
+  const generatedPasswords = resetPasswordResult?.accounts
+    || (resetPasswordResult ? [resetPasswordResult] : [])
+  const isBulkResetResult = Array.isArray(resetPasswordResult?.accounts)
+  const bulkPasswordResetTargets = selectedAccounts.filter((account) => (
+    account.id !== user?.id
+    && (account.has_local_password || account.role === ROLES.STUDENT)
+  ))
+  const bulkDeleteTargets = user?.role === ROLES.SUPER_ADMIN
+    ? selectedAccounts.filter((account) => (
+      account.id !== user.id && account.role !== ROLES.SUPER_ADMIN
+    ))
+    : []
   const pendingChangeCurrentValue = pendingUserChange
     ? pendingUserChange.type === 'role'
       ? t(ROLE_LABELS[pendingUserChange.account.role] || pendingUserChange.account.role)
@@ -153,6 +222,53 @@ export function UsersManagePage() {
         : 'Total users',
   )
   const displayedUserCount = loading || error ? '—' : visibleUsers.length
+
+  useEffect(() => {
+    if (!selectVisibleCheckboxRef.current) return
+    selectVisibleCheckboxRef.current.indeterminate = selectedVisibleCount > 0 && !allVisibleSelected
+  }, [allVisibleSelected, selectedVisibleCount])
+
+  function toggleAccountSelection(account) {
+    setActionNotice('')
+    setSelectedUsersById((current) => {
+      const next = new Map(current)
+      if (next.has(account.id)) next.delete(account.id)
+      else next.set(account.id, account)
+      return next
+    })
+  }
+
+  function toggleVisibleSelection() {
+    setActionNotice('')
+    setSelectedUsersById((current) => {
+      const next = new Map(current)
+      if (allVisibleSelected) {
+        selectableVisibleUsers.forEach((account) => next.delete(account.id))
+      } else {
+        selectableVisibleUsers.forEach((account) => next.set(account.id, account))
+      }
+      return next
+    })
+  }
+
+  function queueBulkChange(type, value) {
+    const accounts = selectedAccounts.filter((account) => (
+      account.id !== user?.id
+      && account.role !== ROLES.SUPER_ADMIN
+      && !(type === 'status' && account.role === ROLES.ADMINISTRATOR)
+    ))
+    if (!accounts.length) {
+      setActionNotice('No eligible selected accounts to change. Your own account and protected administrator accounts are excluded.')
+      return
+    }
+    setActionNotice('')
+    setPendingBulkChange({
+      type,
+      value,
+      accounts,
+      skippedCount: selectedAccounts.length - accounts.length,
+    })
+  }
 
   async function updateRole(account, role) {
     try {
@@ -186,6 +302,133 @@ export function UsersManagePage() {
       setConfirmingUserChange(false)
       setPendingUserChange(null)
     }
+  }
+
+  async function applyBulkChange() {
+    if (!pendingBulkChange) return
+
+    const change = pendingBulkChange
+    const targets = change.accounts.filter((account) => (
+      change.type === 'role'
+        ? account.role !== change.value
+        : account.is_active !== (change.value === 'active')
+    ))
+    if (!targets.length) {
+      setPendingBulkChange(null)
+      setActionNotice('All eligible selected users already have that value.')
+      return
+    }
+    const payload = change.type === 'role'
+      ? { role: change.value }
+      : { is_active: change.value === 'active' }
+    setBulkProcessing(true)
+    setError('')
+    setActionNotice('')
+    const results = await Promise.allSettled(
+      targets.map(async (account) => api.patch(`/users/${account.id}`, payload)),
+    )
+    const failures = results.flatMap((result, index) => (
+      result.status === 'rejected'
+        ? [{ account: targets[index], reason: result.reason }]
+        : []
+    ))
+    setSelectedUsersById(new Map(failures.map(({ account }) => [account.id, account])))
+    setPendingBulkChange(null)
+    await loadUsers(search)
+    const succeededCount = results.length - failures.length
+    const unchangedCount = change.accounts.length - targets.length
+    setActionNotice(
+      failures.length
+        ? `${succeededCount} of ${targets.length} eligible users updated${
+          unchangedCount ? `; ${unchangedCount} already had that value` : ''
+        }${change.skippedCount ? `; ${change.skippedCount} protected account(s) skipped` : ''}. Failed: ${
+          failures.map(({ account, reason }) => (
+            `${account.full_name} (${getRequestFailureMessage(reason)})`
+          )).join('; ')
+        }.`
+        : `Updated ${succeededCount} selected users${
+          unchangedCount ? `; ${unchangedCount} already had that value` : ''
+        }${change.skippedCount ? `; ${change.skippedCount} protected account(s) skipped` : ''}.`,
+    )
+    setBulkProcessing(false)
+  }
+
+  async function resetSelectedPasswords() {
+    const targets = bulkPasswordResetTargets
+    if (!targets.length) return
+
+    setBulkProcessing(true)
+    setError('')
+    setActionNotice('')
+    const results = await Promise.allSettled(
+      targets.map(async (account) => {
+        const { data } = await api.post(`/users/${account.id}/reset-password`)
+        return {
+          id: account.id,
+          fullName: account.full_name,
+          temporaryPassword: data.temporary_password,
+        }
+      }),
+    )
+    const accounts = results.flatMap((result) => (
+      result.status === 'fulfilled' ? [result.value] : []
+    ))
+    const failures = results.flatMap((result, index) => (
+      result.status === 'rejected'
+        ? [{
+          account: targets[index],
+          message: getRequestFailureMessage(result.reason),
+        }]
+        : []
+    ))
+    const skippedCount = selectedAccounts.length - targets.length
+    const skippedAccounts = selectedAccounts.filter((account) => !targets.includes(account))
+    setSelectedUsersById(new Map([
+      ...skippedAccounts.map((account) => [account.id, account]),
+      ...failures.map(({ account }) => [account.id, account]),
+    ]))
+    setConfirmBulkPasswordReset(false)
+    await loadUsers(search)
+    setResetPasswordResult({ accounts, failures, skippedCount })
+    setBulkProcessing(false)
+  }
+
+  async function deleteSelectedAccounts() {
+    const targets = bulkDeleteTargets
+    if (!targets.length) return
+
+    setBulkProcessing(true)
+    setError('')
+    setActionNotice('')
+    const results = await Promise.allSettled(
+      targets.map(async (account) => api.delete(`/users/${account.id}`)),
+    )
+    const failures = results.flatMap((result, index) => (
+      result.status === 'rejected'
+        ? [{ account: targets[index], reason: result.reason }]
+        : []
+    ))
+    const skippedCount = selectedAccounts.length - targets.length
+    const skippedAccounts = selectedAccounts.filter((account) => !targets.includes(account))
+    setSelectedUsersById(new Map([
+      ...skippedAccounts.map((account) => [account.id, account]),
+      ...failures.map(({ account }) => [account.id, account]),
+    ]))
+    setConfirmBulkDelete(false)
+    await loadUsers(search)
+    const succeededCount = results.length - failures.length
+    setActionNotice(
+      `${succeededCount} of ${targets.length} eligible accounts deleted${
+        skippedCount ? `; ${skippedCount} protected account(s) skipped` : ''
+      }${
+        failures.length
+          ? `; failed: ${failures.map(({ account, reason }) => (
+            `${account.full_name} (${getRequestFailureMessage(reason)})`
+          )).join('; ')}`
+          : ''
+      }.`,
+    )
+    setBulkProcessing(false)
   }
 
   async function createUser(payload) {
@@ -230,6 +473,11 @@ export function UsersManagePage() {
     try {
       await api.delete(`/users/${account.id}`)
       setConfirmDeleteAccount(null)
+      setSelectedUsersById((current) => {
+        const next = new Map(current)
+        next.delete(account.id)
+        return next
+      })
       setUsers((current) => current.filter((listedAccount) => listedAccount.id !== account.id))
       await loadUsers(search)
     } catch (err) {
@@ -248,6 +496,11 @@ export function UsersManagePage() {
       {error && (
         <div role="alert" className="shrink-0 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
           {t(error)}
+        </div>
+      )}
+      {actionNotice && (
+        <div role="status" className="shrink-0 rounded-lg border border-palm-leaf/30 bg-lime-cream/60 p-3 text-sm text-evergreen">
+          {t(actionNotice)}
         </div>
       )}
 
@@ -412,26 +665,125 @@ export function UsersManagePage() {
               {t('Add Users')}
             </button>
           </div>
+          <PopupPresence show={selectedAccounts.length > 0} duration={180}>
+            {selectedAccounts.length > 0 ? (
+              <div
+                role="toolbar"
+                aria-label={t('Bulk user actions')}
+                className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-lime-cream/50 p-2"
+              >
+              <span className="mr-1 pl-1 text-sm font-semibold text-evergreen">
+                {selectedAccounts.length} {t('selected')}
+                {hiddenSelectionCount > 0
+                  ? ` (${hiddenSelectionCount} ${t('hidden by filters')})`
+                  : ''}
+              </span>
+              <DropdownSelect
+                value=""
+                onValueChange={(role) => queueBulkChange('role', role)}
+                disabled={bulkProcessing || user?.role === ROLES.ADMINISTRATOR}
+                aria-label={t('Change role for selected users')}
+                wrapperClassName="w-48 shrink-0"
+                className="w-full"
+              >
+                <option value="">{t('Role')}</option>
+                {Object.entries(ROLE_LABELS).map(([role, label]) => (
+                  <option
+                    key={role}
+                    value={role}
+                    disabled={
+                      [ROLES.SUPER_ADMIN, ROLES.ADMINISTRATOR].includes(role)
+                      && user?.role !== ROLES.SUPER_ADMIN
+                    }
+                  >
+                    {t(label)}
+                  </option>
+                ))}
+              </DropdownSelect>
+              <StatusSelect
+                value=""
+                onValueChange={(value) => queueBulkChange('status', value)}
+                options={[
+                  { value: '', label: t('Status') },
+                  { value: 'active', label: t('Active') },
+                  { value: 'inactive', label: t('Inactive') },
+                ]}
+                statusDotClasses={USER_STATUS_DOT_CLASSES}
+                disabled={bulkProcessing}
+                ariaLabel={t('Change status for selected users')}
+                wrapperClassName="w-40 shrink-0"
+                className="w-full"
+              />
+              {hasAdminAccess(user) && (
+                <>
+                  <button
+                    type="button"
+                    disabled={bulkProcessing || bulkPasswordResetTargets.length === 0}
+                    onClick={() => setConfirmBulkPasswordReset(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-palm-leaf/50 bg-white px-3 py-2 text-sm font-semibold text-evergreen hover:bg-evergreen/5 disabled:opacity-50"
+                  >
+                    <KeyRound className="h-4 w-4" aria-hidden="true" />
+                    {t('Reset passwords')} ({bulkPasswordResetTargets.length})
+                  </button>
+                  {user?.role === ROLES.SUPER_ADMIN && (
+                    <button
+                      type="button"
+                      disabled={bulkProcessing || bulkDeleteTargets.length === 0}
+                      onClick={() => setConfirmBulkDelete(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      {t('Delete selected')} ({bulkDeleteTargets.length})
+                    </button>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                disabled={bulkProcessing}
+                onClick={() => setSelectedUsersById(new Map())}
+                className="ml-auto rounded-lg px-3 py-2 text-sm font-semibold text-hunter-green hover:bg-white disabled:opacity-50"
+              >
+                {t('Clear selection')}
+              </button>
+              </div>
+            ) : null}
+          </PopupPresence>
         </div>
 
         <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden" role="region" aria-label="User accounts list">
-          <div className="flex h-full min-w-[1450px] flex-col">
+          <div className="flex h-full min-w-[1550px] flex-col">
             <table className="w-full table-fixed text-left text-sm">
               <colgroup>
                 <col className="w-[16%]" />
-                <col className="w-[16%]" />
-                <col className="w-[14%]" />
-                <col className="w-[12%]" />
-                <col className="w-[11%]" />
                 <col className="w-[13%]" />
-                <col className="w-[18%]" />
+                <col className="w-[17%]" />
+                <col className="w-[8%]" />
+                <col className="w-[12%]" />
+                <col className="w-[9%]" />
+                <col className="w-[11%]" />
+                <col className="w-[14%]" />
               </colgroup>
               <thead className="border-b border-palm-leaf/20 bg-gray-100 text-evergreen shadow-sm">
                 <tr>
-                  <th className="px-4 py-3">{t('Name')}</th>
+                  <th className="px-4 py-3">
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={selectVisibleCheckboxRef}
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        disabled={loading || selectableVisibleUsers.length === 0 || bulkProcessing}
+                        aria-label={t('Select all selectable users')}
+                        onChange={toggleVisibleSelection}
+                        className="h-4 w-4 accent-hunter-green"
+                      />
+                      {t('Name')}
+                    </div>
+                  </th>
                   <th className="px-4 py-3">{t('Email / ID')}</th>
                   <th className="px-4 py-3">{t('Role')}</th>
-                  <th className="px-4 py-3">{t('Status')}</th>
+                  <th className="px-4 py-3 text-center">{t('Department')}</th>
+                  <th className="px-4 py-3 text-center">{t('Status')}</th>
                   <th className="px-4 py-3">{t('Joined Date')}</th>
                   <th className="px-4 py-3">{t('Last Active')}</th>
                   <th className="px-4 py-3">{t('Action')}</th>
@@ -446,34 +798,47 @@ export function UsersManagePage() {
               <table className="w-full table-fixed text-left text-sm">
                 <colgroup>
                   <col className="w-[16%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[11%]" />
                   <col className="w-[13%]" />
-                  <col className="w-[18%]" />
+                  <col className="w-[17%]" />
+                  <col className="w-[8%]" />
+                  <col className="w-[12%]" />
+                  <col className="w-[9%]" />
+                  <col className="w-[11%]" />
+                  <col className="w-[14%]" />
                 </colgroup>
                 <tbody key={roleFilter || 'all-users'}>
                   {loading ? (
-                    <tr className="user-filter-row-enter"><td colSpan="7" className="px-4 py-8 text-center text-hunter-green">{t('Loading users...')}</td></tr>
+                    <tr className="user-filter-row-enter"><td colSpan="8" className="px-4 py-8 text-center text-hunter-green">{t('Loading users...')}</td></tr>
                   ) : visibleUsers.length === 0 ? (
-                    <tr className="user-filter-row-enter"><td colSpan="7" className="px-4 py-8 text-center text-hunter-green">{t('No users match these filters.')}</td></tr>
+                    <tr className="user-filter-row-enter"><td colSpan="8" className="px-4 py-8 text-center text-hunter-green">{t('No users match these filters.')}</td></tr>
                   ) : visibleUsers.map((account) => (
                     <tr key={account.id} className="user-filter-row-enter border-t border-palm-leaf/20">
                       <td className="px-4 py-3">
-                        <button
-                          type="button"
-                          aria-label={`${t('View profile for')} ${account.full_name}`}
-                          onClick={() => setSelectedProfile(account)}
-                          className="flex min-w-0 items-center gap-2 text-left hover:text-hunter-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
-                        >
-                          <InstructorAvatar
-                            name={account.full_name}
-                            photoUrl={account.profile_photo_url}
-                            className="h-9 w-9 text-xs"
+                        <div className="flex min-w-0 items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedUsersById.has(account.id)}
+                            disabled={bulkProcessing || account.role === ROLES.SUPER_ADMIN}
+                            aria-label={account.role === ROLES.SUPER_ADMIN
+                              ? `${t('Super Administrator account cannot be selected')}: ${account.full_name}`
+                              : `${t('Select user')} ${account.full_name}`}
+                            onChange={() => toggleAccountSelection(account)}
+                            className="h-4 w-4 shrink-0 accent-hunter-green"
                           />
-                          <span className="min-w-0 break-words font-semibold">{account.full_name}</span>
-                        </button>
+                          <button
+                            type="button"
+                            aria-label={`${t('View profile for')} ${account.full_name}`}
+                            onClick={() => setSelectedProfile(account)}
+                            className="flex min-w-0 items-center gap-2 text-left hover:text-hunter-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
+                          >
+                            <InstructorAvatar
+                              name={account.full_name}
+                              photoUrl={account.profile_photo_url}
+                              className="h-9 w-9 text-xs"
+                            />
+                            <span className="min-w-0 break-words font-semibold">{account.full_name}</span>
+                          </button>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         {account.id_number || account.email}
@@ -482,7 +847,14 @@ export function UsersManagePage() {
                       <td className="px-4 py-3">
                         <DropdownSelect
                           value={account.role}
-                          disabled={account.role === 'super_admin' && user?.role !== 'super_admin'}
+                          disabled={
+                            user?.role === ROLES.ADMINISTRATOR
+                            || account.role === ROLES.SUPER_ADMIN
+                            || (
+                              account.role === ROLES.ADMINISTRATOR
+                              && user?.role !== ROLES.SUPER_ADMIN
+                            )
+                          }
                           onValueChange={(role) => {
                             if (role !== account.role) {
                               setPendingUserChange({ type: 'role', account, value: role })
@@ -491,14 +863,24 @@ export function UsersManagePage() {
                           aria-label={`Role for ${account.full_name}`}
                           fullWidth={false}
                           menuMinWidth={220}
-                          className="w-[168px] text-sm"
+                          className="w-[220px] text-sm"
                         >
                           {Object.entries(ROLE_LABELS).map(([role, label]) => (
-                            <option key={role} value={role}>
+                            <option
+                              key={role}
+                              value={role}
+                              disabled={
+                                [ROLES.SUPER_ADMIN, ROLES.ADMINISTRATOR].includes(role)
+                                && user?.role !== ROLES.SUPER_ADMIN
+                              }
+                            >
                               {t(label)}
                             </option>
                           ))}
                         </DropdownSelect>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-center text-xs text-hunter-green">
+                        {getUserDepartment(account) || t('Not assigned')}
                       </td>
                       <td className="px-4 py-3">
                         <StatusSelect
@@ -513,9 +895,12 @@ export function UsersManagePage() {
                             { value: 'inactive', label: t('Inactive') },
                           ]}
                           statusDotClasses={USER_STATUS_DOT_CLASSES}
-                          disabled={account.role === 'super_admin' && account.id !== user?.id}
+                          disabled={[
+                            ROLES.SUPER_ADMIN,
+                            ROLES.ADMINISTRATOR,
+                          ].includes(account.role)}
                           ariaLabel={`Status for ${account.full_name}`}
-                          className="w-full rounded-lg border border-palm-leaf/40 bg-white px-2 py-1 text-xs font-normal text-evergreen"
+                          className="w-full min-w-[148px] rounded-lg border border-palm-leaf/40 bg-white px-2 py-1 text-xs font-normal text-evergreen"
                         />
                       </td>
                       <td className="whitespace-nowrap px-4 py-3 text-xs text-hunter-green">
@@ -527,17 +912,17 @@ export function UsersManagePage() {
                           : t('Never')}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex flex-nowrap gap-2 whitespace-nowrap">
-                          {user?.role === ROLES.SUPER_ADMIN
+                        <div className="flex flex-nowrap gap-1 whitespace-nowrap">
+                          {hasAdminAccess(user)
                             && (account.has_local_password || account.role === ROLES.STUDENT) && (
                             <button
                               type="button"
                               onClick={() => setConfirmPasswordResetAccount(account)}
                               disabled={account.id === user.id || resettingUserId === account.id}
                               title={account.id === user.id ? t('Cannot reset your own password here.') : undefined}
-                              className="inline-flex items-center gap-1 rounded-lg border border-palm-leaf/50 px-3 py-1.5 text-xs font-semibold hover:bg-evergreen/5 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-palm-leaf/50 px-1.5 py-1 text-[11px] font-semibold hover:bg-evergreen/5 disabled:opacity-50"
                             >
-                              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                              <KeyRound className="h-3 w-3" aria-hidden="true" />
                               {t(resettingUserId === account.id ? 'Resetting...' : 'Reset password')}
                             </button>
                           )}
@@ -548,9 +933,9 @@ export function UsersManagePage() {
                                 type="button"
                                 onClick={() => setConfirmDeleteAccount(account)}
                                 disabled={deletingUserId === account.id}
-                                className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-1.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                               >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
                                 {t('Delete')}
                               </button>
                           )}
@@ -621,6 +1006,56 @@ export function UsersManagePage() {
               </button>
             </div>
           </section>
+          </div>
+        )}
+      </PopupPresence>
+      <PopupPresence show={Boolean(pendingBulkChange)}>
+        {pendingBulkChange && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/50 p-4">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="confirm-bulk-user-change-title"
+              className="w-full max-w-md rounded-2xl border border-palm-leaf/30 bg-white p-5 shadow-2xl md:p-6"
+            >
+              <h2 id="confirm-bulk-user-change-title" className="text-lg font-bold text-evergreen">
+                {t('Confirm bulk user change')}
+              </h2>
+              <p className="mt-2 text-sm text-hunter-green">
+                {pendingBulkChange.type === 'role'
+                  ? t('Change the role for')
+                  : t('Change the status for')}
+                {' '}{pendingBulkChange.accounts.length}{' '}
+                {t('selected users to')}{' '}
+                {pendingBulkChange.type === 'role'
+                  ? t(ROLE_LABELS[pendingBulkChange.value] || pendingBulkChange.value)
+                  : t(pendingBulkChange.value === 'active' ? 'Active' : 'Inactive')}
+                ?
+              </p>
+                {pendingBulkChange.skippedCount > 0 && (
+                  <p className="mt-2 text-xs text-hunter-green">
+                    {pendingBulkChange.skippedCount} {t('protected account(s) will be skipped.')}
+                  </p>
+                )}
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={() => setPendingBulkChange(null)}
+                  className="rounded-lg border border-palm-leaf/50 px-4 py-2 text-sm font-semibold text-hunter-green hover:bg-evergreen/5 disabled:opacity-50"
+                >
+                  {t('Cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={applyBulkChange}
+                  className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-cornsilk hover:bg-evergreen disabled:opacity-50"
+                >
+                  {t(bulkProcessing ? 'Applying...' : 'Apply to selected users')}
+                </button>
+              </div>
+            </section>
           </div>
         )}
       </PopupPresence>
@@ -778,6 +1213,94 @@ export function UsersManagePage() {
           </div>
         )}
       </PopupPresence>
+      <PopupPresence show={confirmBulkPasswordReset}>
+        {confirmBulkPasswordReset && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/50 p-4">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="confirm-bulk-password-reset-title"
+              className="w-full max-w-md rounded-2xl border border-palm-leaf/30 bg-white p-5 shadow-2xl md:p-6"
+            >
+              <h2 id="confirm-bulk-password-reset-title" className="text-lg font-bold text-evergreen">
+                {t('Confirm bulk password reset')}
+              </h2>
+              <p className="mt-2 text-sm text-hunter-green">
+                {t('Generate an individual temporary password for')}
+                {' '}{bulkPasswordResetTargets.length}{' '}{t('selected users')}?
+              </p>
+              <p className="mt-2 text-sm text-hunter-green">
+                {t('Each password will be shown once and must be changed at next sign-in.')}
+                {selectedAccounts.length > bulkPasswordResetTargets.length
+                  ? ` ${selectedAccounts.length - bulkPasswordResetTargets.length} ${t('protected or unsupported account(s) will be skipped.')}`
+                  : ''}
+              </p>
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={() => setConfirmBulkPasswordReset(false)}
+                  className="rounded-lg border border-palm-leaf/50 px-4 py-2 text-sm font-semibold text-hunter-green hover:bg-evergreen/5 disabled:opacity-50"
+                >
+                  {t('Cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={resetSelectedPasswords}
+                  className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-cornsilk hover:bg-evergreen disabled:opacity-50"
+                >
+                  {t(bulkProcessing ? 'Resetting...' : 'Reset selected passwords')}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+      </PopupPresence>
+      <PopupPresence show={confirmBulkDelete}>
+        {confirmBulkDelete && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/50 p-4">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="confirm-bulk-account-deletion-title"
+              className="w-full max-w-md rounded-2xl border border-palm-leaf/30 bg-white p-5 shadow-2xl md:p-6"
+            >
+              <h2 id="confirm-bulk-account-deletion-title" className="text-lg font-bold text-evergreen">
+                {t('Confirm bulk account deletion')}
+              </h2>
+              <p className="mt-2 text-sm text-hunter-green">
+                {t('Delete')}
+                {' '}{bulkDeleteTargets.length}{' '}{t('selected accounts?')}
+              </p>
+              <p className="mt-2 text-sm text-hunter-green">
+                {t('Account details will be anonymized and linked records retained. This cannot be undone.')}
+                {selectedAccounts.length > bulkDeleteTargets.length
+                  ? ` ${selectedAccounts.length - bulkDeleteTargets.length} ${t('administrator or current account(s) will be skipped.')}`
+                  : ''}
+              </p>
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={() => setConfirmBulkDelete(false)}
+                  className="rounded-lg border border-palm-leaf/50 px-4 py-2 text-sm font-semibold text-hunter-green hover:bg-evergreen/5 disabled:opacity-50"
+                >
+                  {t('Cancel')}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkProcessing}
+                  onClick={deleteSelectedAccounts}
+                  className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+                >
+                  {t(bulkProcessing ? 'Deleting...' : 'Delete selected accounts')}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
+      </PopupPresence>
       <PopupPresence show={Boolean(resetPasswordResult)}>
         {resetPasswordResult && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -788,22 +1311,54 @@ export function UsersManagePage() {
             className="w-full max-w-md rounded-xl border border-palm-leaf/30 bg-white p-6 shadow-xl"
           >
             <h2 id="temporary-password-title" className="text-lg font-bold text-evergreen">
-              {t('Temporary password generated')}
+              {t(isBulkResetResult ? 'Bulk password reset results' : 'Temporary password generated')}
             </h2>
-            <p className="mt-2 text-sm text-hunter-green">
-              {t('For')} {resetPasswordResult.fullName}
-            </p>
-            <input
-              type="text"
-              aria-label={t('Temporary password')}
-              readOnly
-              value={resetPasswordResult.temporaryPassword}
-              onFocus={(event) => event.target.select()}
-              className="mt-4 w-full rounded-lg border border-palm-leaf/50 bg-gray-50 px-3 py-2 font-mono text-sm text-evergreen"
-            />
-            <p className="mt-3 text-xs text-hunter-green">
-              {t('Share this temporary password securely. The user must change it at next sign-in.')}
-            </p>
+            {!isBulkResetResult && (
+              <p className="mt-2 text-sm text-hunter-green">
+                {t('For')} {resetPasswordResult.fullName}
+              </p>
+            )}
+            <div className="mt-4 max-h-64 space-y-3 overflow-y-auto">
+              {generatedPasswords.map((account) => (
+                <label key={account.id ?? account.fullName} className="block text-xs font-semibold text-evergreen">
+                  {generatedPasswords.length > 1 && (
+                    <span className="mb-1 block">{account.fullName}</span>
+                  )}
+                  <input
+                    type="text"
+                    aria-label={generatedPasswords.length > 1
+                      ? `${t('Temporary password for')} ${account.fullName}`
+                      : t('Temporary password')}
+                    readOnly
+                    value={account.temporaryPassword}
+                    onFocus={(event) => event.target.select()}
+                    className="w-full rounded-lg border border-palm-leaf/50 bg-gray-50 px-3 py-2 font-mono text-sm font-normal text-evergreen"
+                  />
+                </label>
+              ))}
+            </div>
+            {generatedPasswords.length > 0 ? (
+              <p className="mt-3 text-xs text-hunter-green">
+                {t('Share this temporary password securely. The user must change it at next sign-in.')}
+              </p>
+            ) : (
+              <p className="mt-3 text-sm text-hunter-green">{t('No passwords were generated.')}</p>
+            )}
+            {resetPasswordResult.failures?.length > 0 && (
+              <div role="alert" className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-xs text-red-800">
+                <p className="font-semibold">{t('Could not reset these accounts:')}</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {resetPasswordResult.failures.map(({ account, message }) => (
+                    <li key={account.id}>{account.full_name}: {t(message)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {resetPasswordResult.skippedCount > 0 && (
+              <p className="mt-2 text-xs text-hunter-green">
+                {resetPasswordResult.skippedCount} {t('protected or unsupported account(s) were skipped.')}
+              </p>
+            )}
             <div className="mt-5 flex justify-end">
               <button
                 type="button"

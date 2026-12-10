@@ -231,3 +231,7 @@ frontend/dist/
 Thumbs.db
 
 backend/uploads/
+
+# Local database backups
+/backups/
+*.dump

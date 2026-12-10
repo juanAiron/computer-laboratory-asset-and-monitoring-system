@@ -53,7 +53,7 @@ def local_break_glass_login(
         if not user:
             user = User(
                 email=settings.SUPER_ADMIN_EMAIL.lower(),
-                full_name="System Super Administrator",
+                full_name="Super Administrator",
                 role=UserRole.SUPER_ADMIN,
                 password_hash=hash_password(settings.SUPER_ADMIN_PASSWORD),
                 is_active=True,

@@ -20,18 +20,21 @@ afterEach(() => {
 })
 
 describe('Sidebar', () => {
-  it('shows Logs instead of My Borrowed Items for super admins', () => {
-    useAuth.mockReturnValue({
-      user: { role: 'super_admin' },
-    })
+  it.each(['super_admin', 'administrator'])(
+    'shows admin navigation for the %s role',
+    (role) => {
+      useAuth.mockReturnValue({
+        user: { role },
+      })
 
-    render(
-      <MemoryRouter>
-        <Sidebar />
-      </MemoryRouter>,
-    )
+      render(
+        <MemoryRouter>
+          <Sidebar />
+        </MemoryRouter>,
+      )
 
-    expect(screen.getByRole('link', { name: 'Logs' }).getAttribute('href')).toBe('/logs')
-    expect(screen.queryByRole('link', { name: 'My Borrowed Items' })).toBeNull()
-  })
+      expect(screen.getByRole('link', { name: 'Logs' }).getAttribute('href')).toBe('/logs')
+      expect(screen.queryByRole('link', { name: 'My Borrowed Items' })).toBeNull()
+    },
+  )
 })

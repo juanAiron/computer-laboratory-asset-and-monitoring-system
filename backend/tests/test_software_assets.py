@@ -30,6 +30,7 @@ def software_api():
         )
         for role in (
             UserRole.SUPER_ADMIN,
+            UserRole.ADMINISTRATOR,
             UserRole.TRIL_ADMIN,
             UserRole.DEPT_HEAD,
             UserRole.CUSTODIAN,
@@ -120,7 +121,7 @@ def test_custodian_can_edit_software_and_legacy_requests_remain_reviewable(softw
     assert updated["renewal_date"] == "2027-01-01"
 
 
-def test_custodian_and_super_admin_can_create_software_records(software_api):
+def test_custodian_and_administrator_can_create_software_records(software_api):
     client, active_user, users, _ = software_api
     payload = {
         "product_name": "Design Tool",
@@ -133,14 +134,18 @@ def test_custodian_and_super_admin_can_create_software_records(software_api):
     assert created_by_custodian.status_code == 201
     assert created_by_custodian.json()["product_name"] == "Design Tool"
 
-    active_user["user"] = users[UserRole.SUPER_ADMIN]
-    created = client.post(
-        "/api/v1/software-assets",
-        json={**payload, "product_name": "Design Tool Admin"},
-    )
-    assert created.status_code == 201
-    assert created.json()["product_name"] == "Design Tool Admin"
-    assert created.json()["currency_code"] == "PHP"
+    for role, product_name in (
+        (UserRole.SUPER_ADMIN, "Design Tool Super Admin"),
+        (UserRole.ADMINISTRATOR, "Design Tool Admin"),
+    ):
+        active_user["user"] = users[role]
+        created = client.post(
+            "/api/v1/software-assets",
+            json={**payload, "product_name": product_name},
+        )
+        assert created.status_code == 201
+        assert created.json()["product_name"] == product_name
+        assert created.json()["currency_code"] == "PHP"
 
 
 def test_department_head_and_tril_advisor_cannot_modify_software(software_api):

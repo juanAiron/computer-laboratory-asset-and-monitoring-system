@@ -41,7 +41,7 @@ def _client_fixture():
     db = Session(engine)
     admin = User(
         email="admin@example.test",
-        full_name="Super Admin",
+        full_name="Administrator",
         role=UserRole.SUPER_ADMIN,
     )
     student = User(
@@ -129,7 +129,7 @@ def _client_fixture():
     return engine, db, TestClient(app), current_user, admin, room, station, asset, consumable, borrow_request, repair
 
 
-def test_super_admin_deletes_room_records_and_unassigns_inventory():
+def test_administrator_deletes_room_records_and_unassigns_inventory():
     (
         engine,
         db,

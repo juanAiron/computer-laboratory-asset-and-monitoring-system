@@ -3,16 +3,23 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.features.labs.models import LabRoom, LabStation
-from app.features.sessions.models import ClassSchedule, LabSession, StationLog
+from app.features.sessions.models import (
+    ClassSchedule,
+    FloorCustodianAssignment,
+    LabSession,
+    StationLog,
+)
 from app.features.sessions.schemas import (
     ClassScheduleBulkCreate,
     ClassScheduleCreate,
     ClassScheduleFields,
+    FloorCustodianResponse,
+    FloorCustodianUpdate,
     SessionStartRequest,
     StationLogResponse,
 )
@@ -23,6 +30,7 @@ CLASS_CODE_PATTERN = re.compile(r"(?:[0-9]{4}[AB]|[0-9]{5})")
 COURSE_NUMBER_PATTERN = re.compile(
     r"(?:(?:IT|CS) [0-9]{3}L?|ITE [0-9]{1,2}L?|CFE [0-9]{3}[A-Z]?|FOR LANG [0-9]+|MMAE [0-9]{1,2}[A-Z]?)"
 )
+FLOOR_ROOM_PATTERN = re.compile(r"^D([0-9])[0-9]{2}", re.IGNORECASE)
 
 
 def list_class_schedules(db: Session) -> list[ClassSchedule]:
@@ -34,6 +42,116 @@ def list_class_schedules(db: Session) -> list[ClassSchedule]:
                 ClassSchedule.start_time,
             )
         ).all()
+    )
+
+
+def _active_floor_numbers(db: Session) -> set[int]:
+    room_codes = db.scalars(
+        select(LabRoom.code).where(
+            LabRoom.is_active.is_(True),
+            LabRoom.deactivated_at.is_(None),
+        )
+    ).all()
+    return {
+        int(match.group(1))
+        for room_code in room_codes
+        if (match := FLOOR_ROOM_PATTERN.match(room_code))
+    }
+
+
+def list_floor_custodians(db: Session) -> list[FloorCustodianResponse]:
+    assignments = db.scalars(select(FloorCustodianAssignment)).all()
+    custodians_by_floor: dict[int, list[dict[str, int | str]]] = {}
+    for assignment in assignments:
+        custodian = assignment.custodian
+        if (
+            custodian.role != UserRole.CUSTODIAN
+            or not custodian.is_active
+            or custodian.deactivated_at is not None
+            or custodian.is_archived
+        ):
+            continue
+        custodians_by_floor.setdefault(assignment.floor_number, []).append(
+            {"id": custodian.id, "full_name": custodian.full_name}
+        )
+
+    return [
+        FloorCustodianResponse(
+            floor_number=floor_number,
+            custodians=sorted(
+                custodians_by_floor.get(floor_number, []),
+                key=lambda custodian: str(custodian["full_name"]).casefold(),
+            ),
+        )
+        for floor_number in sorted(_active_floor_numbers(db))
+    ]
+
+
+def update_floor_custodians(
+    db: Session,
+    floor_number: int,
+    payload: FloorCustodianUpdate,
+    actor: User,
+) -> FloorCustodianResponse:
+    if actor.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Administrators can manage floor custodians.",
+        )
+    if floor_number not in _active_floor_numbers(db):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Floor not found.",
+        )
+
+    custodians = []
+    if payload.custodian_ids:
+        custodians = list(
+            db.scalars(
+                select(User).where(
+                    User.id.in_(payload.custodian_ids),
+                    User.role == UserRole.CUSTODIAN,
+                    User.is_active.is_(True),
+                    User.deactivated_at.is_(None),
+                    User.is_archived.is_(False),
+                )
+            ).all()
+        )
+        if len(custodians) != len(payload.custodian_ids):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Select active Lab Custodian accounts only.",
+            )
+
+    db.execute(
+        delete(FloorCustodianAssignment).where(
+            FloorCustodianAssignment.floor_number == floor_number
+        )
+    )
+    db.add_all(
+        FloorCustodianAssignment(
+            floor_number=floor_number,
+            custodian_id=custodian.id,
+        )
+        for custodian in custodians
+    )
+    custodian_names = ", ".join(
+        sorted(custodian.full_name for custodian in custodians)
+    ) or "No custodians"
+    db.add(
+        AuditLog(
+            actor_id=actor.id,
+            action="FLOOR_CUSTODIANS_UPDATED",
+            entity_type="floor",
+            entity_id=floor_number,
+            details=f"Assigned {custodian_names} to floor {floor_number}.",
+        )
+    )
+    db.commit()
+    return next(
+        assignment
+        for assignment in list_floor_custodians(db)
+        if assignment.floor_number == floor_number
     )
 
 

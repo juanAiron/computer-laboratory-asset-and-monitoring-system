@@ -20,6 +20,7 @@ export function AddUserModal({ error, saving, onClose, onSubmit, popupPresence =
     && form.email.trim()
     && !form.email.trim().toLowerCase().endsWith(GOOGLE_EMAIL_DOMAIN)
   )
+  const requiresCourseYear = form.role === 'student'
 
   const change = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }))
@@ -115,12 +116,16 @@ export function AddUserModal({ error, saving, onClose, onSubmit, popupPresence =
               />
             </label>
             <label className={labelClass}>
-              Course &amp; year <span className="font-normal text-hunter-green">(optional)</span>
+              Course &amp; year{' '}
+              <span className={`font-normal ${requiresCourseYear ? 'text-red-700' : 'text-hunter-green'}`}>
+                ({requiresCourseYear ? 'required' : 'optional'})
+              </span>
               <input
                 name="course_year"
                 value={form.course_year}
                 onChange={change}
                 maxLength={100}
+                required={requiresCourseYear}
                 className={inputClass}
               />
             </label>

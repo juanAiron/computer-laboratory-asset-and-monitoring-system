@@ -1,4 +1,4 @@
-"""Track user login inactivity and Super Admin reviews."""
+"""Track user login inactivity and administrator reviews."""
 from collections.abc import Sequence
 
 import sqlalchemy as sa

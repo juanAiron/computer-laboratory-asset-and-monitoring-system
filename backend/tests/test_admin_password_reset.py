@@ -34,12 +34,12 @@ def _database():
     return engine
 
 
-def test_super_admin_reset_generates_temporary_password_and_requires_change():
+def test_administrator_reset_generates_temporary_password_and_requires_change():
     engine = _database()
     with Session(engine) as db:
         admin = User(
             email="admin@example.test",
-            full_name="Super Admin",
+            full_name="Administrator",
             role=UserRole.SUPER_ADMIN,
         )
         target = User(
@@ -73,12 +73,12 @@ def test_super_admin_reset_generates_temporary_password_and_requires_change():
     engine.dispose()
 
 
-def test_super_admin_can_set_a_local_password_for_google_only_student():
+def test_administrator_can_set_a_local_password_for_google_only_student():
     engine = _database()
     with Session(engine) as db:
         admin = User(
             email="admin@example.test",
-            full_name="Super Admin",
+            full_name="Administrator",
             role=UserRole.SUPER_ADMIN,
         )
         student = User(
@@ -155,7 +155,7 @@ def test_changing_temporary_password_clears_forced_change_flag():
     engine.dispose()
 
 
-def test_reset_endpoint_rejects_non_super_admin():
+def test_reset_endpoint_rejects_non_administrator():
     engine = _database()
     db = Session(engine)
     non_admin = User(
@@ -165,7 +165,7 @@ def test_reset_endpoint_rejects_non_super_admin():
     )
     super_admin = User(
         email="admin@example.test",
-        full_name="Super Admin",
+        full_name="Administrator",
         role=UserRole.SUPER_ADMIN,
     )
     target = User(
@@ -199,6 +199,162 @@ def test_reset_endpoint_rejects_non_super_admin():
     temporary_password = reset.json()["temporary_password"]
     assert verify_password(temporary_password, target.password_hash)
     assert target.must_change_password is True
+
+    db.close()
+    engine.dispose()
+
+
+def test_administrator_can_use_admin_endpoints_but_cannot_change_user_roles():
+    engine = _database()
+    db = Session(engine)
+    administrator = User(
+        email="administrator@example.test",
+        full_name="Administrator",
+        role=UserRole.ADMINISTRATOR,
+    )
+    target = User(
+        email="user@example.test",
+        full_name="Local User",
+        role=UserRole.CUSTODIAN,
+        password_hash=hash_password("OldPassword1!"),
+    )
+    db.add_all([administrator, target])
+    db.commit()
+    active_user = {"user": administrator}
+
+    app = FastAPI()
+    app.include_router(users_router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: active_user["user"]
+    app.dependency_overrides[get_db] = lambda: db
+
+    with TestClient(app) as client:
+        reset = client.post(f"/api/v1/users/{target.id}/reset-password")
+        role_change = client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"role": "student"},
+        )
+        status_change = client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"is_active": False},
+        )
+
+    assert reset.status_code == 200
+    assert role_change.status_code == 403
+    assert target.role == UserRole.CUSTODIAN
+    assert status_change.status_code == 200
+    assert target.is_active is False
+
+    db.close()
+    engine.dispose()
+
+
+def test_super_administrator_can_assign_administrator_role():
+    engine = _database()
+    db = Session(engine)
+    super_administrator = User(
+        email="super-admin@example.test",
+        full_name="Super Administrator",
+        role=UserRole.SUPER_ADMIN,
+    )
+    target = User(
+        email="user@example.test",
+        full_name="Local User",
+        role=UserRole.CUSTODIAN,
+    )
+    db.add_all([super_administrator, target])
+    db.commit()
+    active_user = {"user": super_administrator}
+
+    app = FastAPI()
+    app.include_router(users_router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: active_user["user"]
+    app.dependency_overrides[get_db] = lambda: db
+
+    with TestClient(app) as client:
+        response = client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"role": "administrator"},
+        )
+
+    assert response.status_code == 200
+    assert target.role == UserRole.ADMINISTRATOR
+
+    db.close()
+    engine.dispose()
+def test_administrator_has_admin_access_but_cannot_change_user_roles():
+    engine = _database()
+    db = Session(engine)
+    administrator = User(
+        email="administrator@example.test",
+        full_name="Administrator",
+        role=UserRole.ADMINISTRATOR,
+    )
+    target = User(
+        email="user@example.test",
+        full_name="Local User",
+        role=UserRole.CUSTODIAN,
+        password_hash=hash_password("OldPassword1!"),
+    )
+    db.add_all([administrator, target])
+    db.commit()
+    active_user = {"user": administrator}
+
+    app = FastAPI()
+    app.include_router(users_router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: active_user["user"]
+    app.dependency_overrides[get_db] = lambda: db
+
+    with TestClient(app) as client:
+        reset = client.post(f"/api/v1/users/{target.id}/reset-password")
+        role_change = client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"role": "student"},
+        )
+        status_change = client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"is_active": False},
+        )
+
+    assert reset.status_code == 200
+    assert role_change.status_code == 403
+    assert target.role == UserRole.CUSTODIAN
+    assert status_change.status_code == 200
+    assert target.is_active is False
+
+    db.close()
+    engine.dispose()
+
+
+def test_super_administrator_can_assign_administrator_role():
+    engine = _database()
+    db = Session(engine)
+    super_administrator = User(
+        email="super-admin@example.test",
+        full_name="Super Administrator",
+        role=UserRole.SUPER_ADMIN,
+    )
+    target = User(
+        email="user@example.test",
+        full_name="Local User",
+        role=UserRole.CUSTODIAN,
+    )
+    db.add_all([super_administrator, target])
+    db.commit()
+    active_user = {"user": super_administrator}
+
+    app = FastAPI()
+    app.include_router(users_router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: active_user["user"]
+    app.dependency_overrides[get_db] = lambda: db
+
+    with TestClient(app) as client:
+        response = client.patch(
+            f"/api/v1/users/{target.id}",
+            json={"role": "administrator"},
+        )
+
+    assert response.status_code == 200
+    assert target.role == UserRole.ADMINISTRATOR
 
     db.close()
     engine.dispose()

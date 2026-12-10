@@ -17,7 +17,7 @@ from app.features.users.models import User, UserRole
 
 router = APIRouter(prefix="/software-assets", tags=["Software Assets & Subscriptions"])
 INVENTORY_VIEW_ROLES = (UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD, UserRole.CUSTODIAN)
-INVENTORY_EDIT_ROLES = (UserRole.SUPER_ADMIN, UserRole.CUSTODIAN)
+INVENTORY_EDIT_ROLES = (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR, UserRole.CUSTODIAN)
 
 
 @router.get("", response_model=list[SoftwareAssetResponse])

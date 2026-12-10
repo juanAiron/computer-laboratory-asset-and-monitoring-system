@@ -26,7 +26,7 @@ def _database():
     return engine
 
 
-def test_super_admin_anonymizes_user_and_retains_audit_history():
+def test_administrator_anonymizes_user_and_retains_audit_history():
     engine = _database()
     db = Session(engine)
     non_admin = User(
@@ -35,9 +35,14 @@ def test_super_admin_anonymizes_user_and_retains_audit_history():
         role=UserRole.TRIL_ADMIN,
     )
     super_admin = User(
-        email="admin@example.test",
-        full_name="Super Admin",
+        email="super-admin@example.test",
+        full_name="Super Administrator",
         role=UserRole.SUPER_ADMIN,
+    )
+    administrator = User(
+        email="administrator@example.test",
+        full_name="Administrator",
+        role=UserRole.ADMINISTRATOR,
     )
     target = User(
         id_number="1234567",
@@ -47,7 +52,7 @@ def test_super_admin_anonymizes_user_and_retains_audit_history():
         password_hash=hash_password("ExistingPassword1!"),
         must_change_password=True,
     )
-    db.add_all([non_admin, super_admin, target])
+    db.add_all([non_admin, administrator, super_admin, target])
     db.flush()
     original_user_id = target.id
     old_token_version = target.token_version
@@ -81,10 +86,13 @@ def test_super_admin_anonymizes_user_and_retains_audit_history():
 
     with TestClient(app) as client:
         denied = client.delete(f"/api/v1/users/{target.id}")
+        active_user["user"] = administrator
+        administrator_denied = client.delete(f"/api/v1/users/{target.id}")
         active_user["user"] = super_admin
         response = client.delete(f"/api/v1/users/{target.id}")
 
     assert denied.status_code == 403
+    assert administrator_denied.status_code == 403
     assert response.status_code == 204
     retained_user = db.get(User, original_user_id)
     assert retained_user is not None
@@ -115,17 +123,17 @@ def test_super_admin_anonymizes_user_and_retains_audit_history():
     engine.dispose()
 
 
-def test_super_admin_cannot_delete_self_or_another_super_admin():
+def test_super_administrator_cannot_delete_self_or_another_super_administrator():
     engine = _database()
     with Session(engine) as db:
         actor = User(
             email="admin@example.test",
-            full_name="Super Admin",
+            full_name="Super Administrator",
             role=UserRole.SUPER_ADMIN,
         )
         another_admin = User(
             email="another-admin@example.test",
-            full_name="Another Super Admin",
+            full_name="Another Super Administrator",
             role=UserRole.SUPER_ADMIN,
             password_hash=hash_password("ExistingPassword1!"),
         )
@@ -138,6 +146,6 @@ def test_super_admin_cannot_delete_self_or_another_super_admin():
             except HTTPException as error:
                 assert error.status_code == 409
             else:
-                raise AssertionError("Super Administrator deletion should be rejected")
+                raise AssertionError("Administrator deletion should be rejected")
 
     engine.dispose()

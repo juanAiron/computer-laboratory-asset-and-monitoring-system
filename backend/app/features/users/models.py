@@ -8,11 +8,24 @@ from app.shared.audit import Base, TimestampMixin
 
 class UserRole(str, enum.Enum):
     SUPER_ADMIN = "super_admin"
+    ADMINISTRATOR = "administrator"
     TRIL_ADMIN = "tril_admin"
     DEPT_HEAD = "dept_head"
     CUSTODIAN = "custodian"
     INSTRUCTOR = "instructor"
     STUDENT = "student"
+
+    @property
+    def display_name(self) -> str:
+        return {
+            UserRole.SUPER_ADMIN: "Super Administrator",
+            UserRole.ADMINISTRATOR: "Administrator",
+            UserRole.TRIL_ADMIN: "TRIL Coordinator",
+            UserRole.DEPT_HEAD: "Department Head",
+            UserRole.CUSTODIAN: "Lab Custodian",
+            UserRole.INSTRUCTOR: "Instructor",
+            UserRole.STUDENT: "Student",
+        }[self]
 
 
 class User(Base, TimestampMixin):

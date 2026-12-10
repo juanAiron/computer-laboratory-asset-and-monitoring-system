@@ -1,7 +1,7 @@
 import { Navigate, Outlet } from 'react-router-dom'
 import { Loader } from '../../components/ui/Loader'
 import { useAuth } from '../../hooks/useAuth'
-import { getRoleHomePath } from '../../utils/roles'
+import { getRoleHomePath, hasRole } from '../../utils/roles'
 
 export function ProtectedRoute({ allowedRoles, allowPasswordChange = false }) {
   const { user, loading } = useAuth()
@@ -26,7 +26,7 @@ export function ProtectedRoute({ allowedRoles, allowPasswordChange = false }) {
     return <Navigate to={getRoleHomePath(user)} replace />
   }
 
-  if (allowedRoles && !allowedRoles.includes(user.role)) {
+  if (allowedRoles && !hasRole(user, allowedRoles)) {
     return <Navigate to={getRoleHomePath(user)} replace />
   }
 

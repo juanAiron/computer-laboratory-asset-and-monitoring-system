@@ -19,7 +19,7 @@ beforeEach(() => {
         id: 12,
         category: 'accounts',
         action: 'USER_CREATED',
-        actor_name: 'Super Admin',
+        actor_name: 'Super Administrator',
         actor_role: 'super_admin',
         entity_type: 'user',
         entity_id: 5,
@@ -45,7 +45,7 @@ describe('LogsPage', () => {
 
     expect(await screen.findByText('User created')).toBeTruthy()
     expect(screen.getByText('Created a custodian account')).toBeTruthy()
-    expect(screen.getByText('Super Admin · Super Administrator')).toBeTruthy()
+    expect(screen.getByText('Super Administrator · Super Administrator')).toBeTruthy()
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(6))
 
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search logs' }), {

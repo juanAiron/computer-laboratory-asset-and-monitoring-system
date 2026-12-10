@@ -24,7 +24,7 @@ import { DropdownSelect } from '../../components/ui/DropdownSelect'
 import { PopupPresence } from '../../components/ui/PopupPresence'
 import { MAC_ADDRESS_PATTERN } from '../../utils/validation'
 import { useAuth } from '../../hooks/useAuth'
-import { ROLES } from '../../utils/roles'
+import { hasAdminAccess, ROLES } from '../../utils/roles'
 import { AssetFormModal } from './AssetFormModal'
 import { AssetCsvImportModal } from './AssetCsvImportModal'
 import { parseAssetCsv } from './assetCsvImport'
@@ -179,7 +179,7 @@ const UNCATEGORIZED_FILTER = '__uncategorized__'
 
 export function AssetsListPage() {
   const { user } = useAuth()
-  const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN
+  const isSuperAdmin = hasAdminAccess(user)
   const isCustodian = user?.role === ROLES.CUSTODIAN
   const canManageInventory = isSuperAdmin || isCustodian
   const canRunAudits = isSuperAdmin || isCustodian

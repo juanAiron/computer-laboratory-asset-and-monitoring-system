@@ -9,8 +9,10 @@ A Progressive Web Application (PWA) built for **Saint Louis University (SLU)** t
 * **Asset Management & QR Tagging:** Track PCs, monitors, and lab devices by serial number, condition, status, and exact lab/rack location, with batch-printable QR code labels.
 * **Hardware Inventory Register:** View tag and serial numbers, item descriptions, optional computer specifications, acquisition date and cost, deployed department, last physical check, condition, status, and remarks in a searchable table.
 * **Software & Subscription Inventory:** Track software vendors, versions, license types and seats, deployed devices/users, renewal and expiry dates, and annual costs alongside hardware in the Inventory section.
-* **Inventory Permissions:** Super Admins and custodians can create, edit, and archive hardware, software, and subscriptions; Department Heads and TRIL Advisors have view-only access.
-* **Centralized Lab Room Management:** Super Admins add schedule rooms, which are shared by Lab Schedules and the hardware inventory room dropdown.
+* **Administrator Permissions:** Super Administrators and Administrators have the same application access, but only Super Administrators can change users' roles.
+* **Inventory Permissions:** Super Administrators, Administrators, and custodians can create, edit, and archive hardware, software, and subscriptions; Department Heads and TRIL Advisors have view-only access.
+* **Centralized Lab Room Management:** Super Administrators and Administrators add schedule rooms, which are shared by Lab Schedules and the hardware inventory room dropdown.
+* **Floor Custodian Assignments:** Super Administrators can assign multiple active custodians to each floor, with assignments displayed in Lab Schedules.
 * **Mobile Camera Scanning:** Scan asset QR tags directly from a smartphone browser to view equipment history, check items out, or log issues on the spot.
 * **Check-Out & Return Workflow:** Manage borrowed equipment with due dates, overdue alerts, and database-enforced single-loan rules.
 * **Consumables & Stock Alerts:** Monitor cables, keyboards, mice, and spare parts with movement logs and low-stock thresholds.

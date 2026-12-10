@@ -154,8 +154,11 @@ def create_user(
     current_user: User = Depends(require_role(UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD)),
     db: Session = Depends(get_db),
 ):
-    if payload.role == UserRole.SUPER_ADMIN and current_user.role != UserRole.SUPER_ADMIN:
-        raise HTTPException(status_code=403, detail="Only Super Administrators can create Super Administrators")
+    if payload.role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR) and current_user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(
+            status_code=403,
+            detail="Only Super Administrators can create administrator accounts.",
+        )
     return service.create_user(db, payload, current_user)
 
 
@@ -166,8 +169,10 @@ def update_user(
     current_user: User = Depends(require_role(UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD)),
     db: Session = Depends(get_db),
 ):
-    if payload.role == UserRole.SUPER_ADMIN and current_user.role != UserRole.SUPER_ADMIN:
-        raise HTTPException(status_code=403, detail="Only Super Administrators can assign Super Administrator")
+    if payload.role is not None and current_user.role == UserRole.ADMINISTRATOR:
+        raise HTTPException(status_code=403, detail="Administrators cannot change user roles.")
+    if payload.role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR) and current_user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Only Super Administrators can assign administrator roles.")
     return service.update_user(db, user_id, payload, current_user)
 
 

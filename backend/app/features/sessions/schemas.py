@@ -1,6 +1,6 @@
 from datetime import datetime, time
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.features.users.schemas import InstructorSummary
 
@@ -57,6 +57,27 @@ class ClassScheduleResponse(ClassScheduleFields):
     )
 
     model_config = {"from_attributes": True}
+
+
+class FloorCustodianSummary(BaseModel):
+    id: int
+    full_name: str
+
+
+class FloorCustodianResponse(BaseModel):
+    floor_number: int
+    custodians: list[FloorCustodianSummary]
+
+
+class FloorCustodianUpdate(BaseModel):
+    custodian_ids: list[int]
+
+    @field_validator("custodian_ids")
+    @classmethod
+    def require_unique_custodians(cls, value: list[int]) -> list[int]:
+        if len(value) != len(set(value)):
+            raise ValueError("A custodian can only be assigned to a floor once.")
+        return value
 
 
 class StationCheckInRequest(BaseModel):

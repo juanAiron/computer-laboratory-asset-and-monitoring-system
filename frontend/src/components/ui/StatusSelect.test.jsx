@@ -28,6 +28,7 @@ describe('StatusSelect', () => {
     fireEvent.click(trigger)
 
     const listbox = screen.getByRole('listbox', { name: 'Account status' })
+    expect(listbox.parentElement).toBe(document.body)
     const inactiveOption = within(listbox).getByRole('option', { name: 'Inactive' })
     expect(inactiveOption.querySelector('.bg-gray-500')).toBeTruthy()
     fireEvent.click(inactiveOption)

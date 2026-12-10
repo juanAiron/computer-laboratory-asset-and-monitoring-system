@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy.orm import Session
 
 from app.core.permissions import get_current_user, require_role
@@ -8,6 +8,8 @@ from app.features.sessions.schemas import (
     ClassScheduleBulkCreate,
     ClassScheduleCreate,
     ClassScheduleResponse,
+    FloorCustodianResponse,
+    FloorCustodianUpdate,
     SessionResponse,
     SessionStartRequest,
     StationCheckInRequest,
@@ -24,6 +26,27 @@ def list_class_schedules(
     db: Session = Depends(get_db),
 ):
     return service.list_class_schedules(db)
+
+
+@router.get("/floor-custodians", response_model=list[FloorCustodianResponse])
+def list_floor_custodians(
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return service.list_floor_custodians(db)
+
+
+@router.put(
+    "/floor-custodians/{floor_number}",
+    response_model=FloorCustodianResponse,
+)
+def update_floor_custodians(
+    payload: FloorCustodianUpdate,
+    floor_number: int = Path(ge=0, le=9),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN)),
+    db: Session = Depends(get_db),
+):
+    return service.update_floor_custodians(db, floor_number, payload, current_user)
 
 
 @router.post("/schedules", response_model=ClassScheduleResponse, status_code=201)

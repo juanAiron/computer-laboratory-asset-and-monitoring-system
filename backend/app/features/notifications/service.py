@@ -49,7 +49,7 @@ def _not_actor_activity(user: User):
 
 def _visible_activity_conditions(user: User):
     base = []
-    if user.role == UserRole.SUPER_ADMIN:
+    if user.role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR):
         return base
 
     base.append(_not_actor_activity(user))
@@ -157,7 +157,7 @@ def get_notification_overview(db: Session, user: User) -> dict:
         )
 
     pending_count = 0
-    if user.role == UserRole.SUPER_ADMIN:
+    if user.role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR):
         pending_count = db.scalar(
             select(func.count(UserInactivityReview.id)).where(
                 UserInactivityReview.status == "pending"

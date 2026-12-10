@@ -1,6 +1,6 @@
 from datetime import datetime, time, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Time, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Time, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.features.users.models import User
@@ -52,6 +52,22 @@ class ClassSchedule(Base, TimestampMixin):
         ):
             return self.instructor
         return None
+
+
+class FloorCustodianAssignment(Base):
+    __tablename__ = "floor_custodian_assignments"
+    __table_args__ = (
+        UniqueConstraint("floor_number", "custodian_id", name="uq_floor_custodian_assignment"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    floor_number: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    custodian_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    custodian: Mapped[User] = relationship(User, foreign_keys=[custodian_id], lazy="joined")
 
 
 class StationLog(Base):

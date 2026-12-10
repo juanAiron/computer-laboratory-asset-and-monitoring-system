@@ -35,6 +35,10 @@ RESERVATION_TIMEZONE = ZoneInfo("Asia/Manila")
 MAX_PENDING_STUDENT_RESERVATIONS = 2
 
 
+def _role_display_name(role: UserRole) -> str:
+    return role.display_name
+
+
 def list_labs(db: Session) -> list[LabRoom]:
     return list(db.scalars(select(LabRoom).where(LabRoom.is_active.is_(True)).order_by(LabRoom.code)).all())
 
@@ -269,7 +273,7 @@ def create_lab_reservation(
             entity_type="lab_reservation",
             entity_id=reservation.id,
             details=(
-                f"{requester.role.value.title()} requested {lab.code} for {course_name}"
+                f"{_role_display_name(requester.role)} requested {lab.code} for {course_name}"
             ),
         )
     )
@@ -403,7 +407,7 @@ def cancel_lab_reservation(
             action="LAB_RESERVATION_CANCELLED",
             entity_type="lab_reservation",
             entity_id=reservation.id,
-            details=f"{requester.role.value.title()} cancelled a lab reservation.",
+            details=f"{_role_display_name(requester.role)} cancelled a lab reservation.",
         )
     )
     lab = db.get(LabRoom, reservation.lab_room_id)

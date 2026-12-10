@@ -19,7 +19,7 @@ from app.features.users.models import User, UserRole
 
 router = APIRouter(prefix="/assets", tags=["Assets & Categories"])
 INVENTORY_VIEW_ROLES = (UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD, UserRole.CUSTODIAN)
-INVENTORY_EDIT_ROLES = (UserRole.SUPER_ADMIN, UserRole.CUSTODIAN)
+INVENTORY_EDIT_ROLES = (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR, UserRole.CUSTODIAN)
 
 
 @router.get("/categories", response_model=list[CategoryResponse])

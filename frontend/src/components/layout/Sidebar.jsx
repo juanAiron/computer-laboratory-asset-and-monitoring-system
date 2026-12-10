@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
-import { ROLES } from '../../utils/roles'
+import { hasAdminAccess, ROLES } from '../../utils/roles'
 
 const HIDDEN_SIDEBAR_ROUTES = new Set(['/check-in', '/labs', '/scan', '/consumables'])
 
@@ -45,12 +45,13 @@ export const STUDENT_NAV_ITEMS = [
 export function Sidebar({ collapsed = false, onToggle }) {
   const { user } = useAuth()
   const { t } = useTranslation()
+  const isAdmin = hasAdminAccess(user)
   const visibleItems = user?.role === ROLES.STUDENT
     ? STUDENT_NAV_ITEMS
     : NAV_ITEMS.filter(
       (item) => !HIDDEN_SIDEBAR_ROUTES.has(item.to)
-        && !(user?.role === ROLES.SUPER_ADMIN && item.to === '/my-loans')
-        && (user?.role === ROLES.SUPER_ADMIN || item.roles.includes(user?.role)),
+        && !(isAdmin && item.to === '/my-loans')
+        && (isAdmin || item.roles.includes(user?.role)),
     )
 
   return (

@@ -30,6 +30,7 @@ def inventory_api():
         )
         for role in (
             UserRole.SUPER_ADMIN,
+            UserRole.ADMINISTRATOR,
             UserRole.TRIL_ADMIN,
             UserRole.DEPT_HEAD,
             UserRole.CUSTODIAN,
@@ -117,9 +118,13 @@ def test_categories_follow_the_standard_inventory_order(inventory_api):
     assert [category["name"] for category in response.json()] == expected_names
 
 
-def test_custodian_and_super_admin_can_create_update_and_archive_hardware(inventory_api):
+def test_custodian_and_administrator_can_create_update_and_archive_hardware(inventory_api):
     client, active_user, users, asset, category = inventory_api
-    for role, tag in ((UserRole.CUSTODIAN, "PC-002"), (UserRole.SUPER_ADMIN, "PC-003")):
+    for role, tag in (
+        (UserRole.CUSTODIAN, "PC-002"),
+        (UserRole.SUPER_ADMIN, "PC-003"),
+        (UserRole.ADMINISTRATOR, "PC-004"),
+    ):
         active_user["user"] = users[role]
         created = client.post(
             "/api/v1/assets",
@@ -177,7 +182,7 @@ def test_asset_delete_is_blocked_when_edit_history_exists(inventory_api):
     assert len(client.get("/api/v1/assets").json()) == 1
 
 
-def test_super_admin_can_edit_hardware_directly(inventory_api):
+def test_administrator_can_edit_hardware_directly(inventory_api):
     client, active_user, users, asset, _ = inventory_api
     active_user["user"] = users[UserRole.SUPER_ADMIN]
     updated = client.patch(
