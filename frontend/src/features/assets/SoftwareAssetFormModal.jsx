@@ -34,6 +34,7 @@ export function SoftwareAssetFormModal({
   saving,
   onClose,
   onSubmit,
+  popupPresence = false,
 }) {
   const [form, setForm] = useState({
     ...EMPTY_FORM,
@@ -97,7 +98,11 @@ export function SoftwareAssetFormModal({
   const labelClass = 'block text-xs font-semibold text-evergreen'
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-evergreen/50 p-4">
+    <div
+      data-popup-presence={popupPresence ? 'exiting' : undefined}
+      aria-hidden={popupPresence || undefined}
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-evergreen/50 p-4"
+    >
       <form
         onSubmit={submit}
         className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-palm-leaf/30 bg-cornsilk p-5 shadow-2xl"

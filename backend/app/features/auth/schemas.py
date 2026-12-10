@@ -110,6 +110,7 @@ class UserSummary(BaseModel):
     profile_visibility: str
     activity_visibility: str
     role: UserRole
+    must_change_password: bool
 
     model_config = {"from_attributes": True}
 

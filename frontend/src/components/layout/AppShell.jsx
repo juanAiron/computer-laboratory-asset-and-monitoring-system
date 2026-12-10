@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ChevronDown, CircleUserRound, LogOut } from 'lucide-react'
+import { PopupPresence } from '../ui/PopupPresence'
 import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
 import { ROLE_LABELS, ROLES } from '../../utils/roles'
 import { getThemePreference } from '../../utils/theme'
 import { MobileNav } from './MobileNav'
+import { NotificationCenter } from './NotificationCenter'
 import { Sidebar } from './Sidebar'
 
 const PAGE_HEADERS = {
@@ -15,6 +17,7 @@ const PAGE_HEADERS = {
   '/assets': { title: 'Inventory', subtitle: 'Manage hardware assets, software, and subscriptions.' },
   '/loans': { title: 'Reservation', subtitle: 'Review lab reservations and equipment requests.' },
   '/my-loans': { title: 'Reservation', subtitle: 'Reserve a lab and request equipment.' },
+  '/logs': { title: 'Logs', subtitle: 'Review system activity and account actions.' },
   '/users': { title: 'Users & Roster', subtitle: 'Manage accounts and system access.' },
   '/profile': { title: 'Profile Settings', subtitle: 'Account information and preferences.' },
 }
@@ -30,7 +33,8 @@ export function AppShell() {
   const pageHeader = location.pathname === '/my-loans' && user?.role === ROLES.STUDENT
     ? { title: 'My Borrowed Items', subtitle: 'View your current and past borrowed items.' }
     : PAGE_HEADERS[location.pathname]
-  const isInventoryPage = location.pathname === '/assets'
+  const isScrollablePage = ['/assets', '/users'].includes(location.pathname)
+  const isFullWidthPage = location.pathname === '/users'
 
   useEffect(() => {
     const handlePointerDown = (event) => {
@@ -104,11 +108,12 @@ export function AppShell() {
         <ChevronDown className="h-4 w-4" />
       </button>
 
-      {profileOpen && (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl border border-palm-leaf/30 bg-white py-2 shadow-xl"
-        >
+      <PopupPresence show={profileOpen} duration={160}>
+        {profileOpen && (
+          <div
+            role="menu"
+            className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-xl border border-palm-leaf/30 bg-white py-2 shadow-xl"
+          >
           <div className="border-b border-palm-leaf/20 px-4 pb-3">
             <p className="truncate text-sm font-bold text-evergreen">{user?.full_name}</p>
             <p className="mt-0.5 text-xs text-hunter-green">{t(ROLE_LABELS[user?.role] || user?.role)}</p>
@@ -134,14 +139,15 @@ export function AppShell() {
             <LogOut className="h-4 w-4" />
             {t('Sign Out')}
           </button>
-        </div>
-      )}
+          </div>
+        )}
+      </PopupPresence>
     </div>
   )
 
   return (
     <div
-      className={`flex bg-page-background ${isInventoryPage ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
+      className={`flex bg-page-background ${isScrollablePage ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
       style={{ '--app-sidebar-width': sidebarCollapsed ? '5rem' : '16rem' }}
     >
       <Sidebar
@@ -158,15 +164,17 @@ export function AppShell() {
           ) : (
             <div />
           )}
-          {profileMenu}
+          <div className="flex items-center gap-2">
+            {user && <NotificationCenter user={user} />}
+            {profileMenu}
+          </div>
         </header>
 
-        <main className={`mx-auto w-full max-w-7xl flex-1 p-4 md:p-8 ${isInventoryPage ? 'min-h-0 overflow-hidden' : ''}`}>
+        <main className={`mx-auto w-full ${isFullWidthPage ? 'max-w-none' : 'max-w-7xl'} flex-1 p-4 md:p-8 ${isScrollablePage ? 'min-h-0 overflow-hidden' : ''}`}>
           <Outlet />
         </main>
       </div>
       <MobileNav />
-
     </div>
   )
 }

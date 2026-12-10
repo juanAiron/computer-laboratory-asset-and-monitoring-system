@@ -1,0 +1,491 @@
+// @vitest-environment jsdom
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import api from '../../api/client'
+import { UsersManagePage } from './UsersManagePage'
+
+const authState = vi.hoisted(() => ({
+  user: { id: 1, role: 'super_admin' },
+}))
+
+vi.mock('../../api/client', () => ({
+  default: {
+    get: vi.fn(),
+    patch: vi.fn(),
+    post: vi.fn(),
+    delete: vi.fn(),
+  },
+}))
+
+vi.mock('../../hooks/useAuth', () => ({
+  useAuth: () => ({ user: authState.user }),
+}))
+
+vi.mock('../../utils/i18n', () => ({
+  useTranslation: () => ({ t: (value) => value }),
+}))
+
+beforeEach(() => {
+  authState.user = { id: 1, role: 'super_admin' }
+  api.get.mockResolvedValue({ data: [] })
+  api.patch.mockResolvedValue({ data: {} })
+  api.post.mockResolvedValue({ data: {} })
+  api.delete.mockResolvedValue({ data: {} })
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+})
+
+describe('UsersManagePage', () => {
+  it('filters users automatically after typing', async () => {
+    render(<UsersManagePage />)
+    const search = screen.getByRole('searchbox', { name: 'Search users' })
+
+    fireEvent.change(search, { target: { value: 'student' } })
+
+    await waitFor(() => {
+      expect(api.get).toHaveBeenLastCalledWith('/users', {
+        params: { search: 'student' },
+      })
+    })
+  })
+
+  it('does not render a password column or hash', async () => {
+    const passwordHash = '$argon2id$example-hash'
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        role: 'custodian',
+        is_active: true,
+        password_hash: passwordHash,
+      }],
+    })
+
+    render(<UsersManagePage />)
+
+    expect(await screen.findByText('Staff User')).toBeTruthy()
+    expect(screen.queryByRole('columnheader', { name: 'Password' })).toBeNull()
+    expect(screen.queryByText(passwordHash)).toBeNull()
+  })
+
+  it('shows each user profile photo beside their name', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        profile_photo_url: '/uploads/profiles/staff.png',
+        role: 'custodian',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+
+    const avatar = await screen.findByRole('img', { name: 'Staff User profile photo' })
+    expect(avatar.querySelector('img').getAttribute('src')).toBe('/uploads/profiles/staff.png')
+  })
+
+  it('shows joined date and last active time in the user list', async () => {
+    const joinedDate = '2024-02-14T00:00:00Z'
+    const lastLogin = '2025-03-15T17:30:00Z'
+    api.get.mockResolvedValue({
+      data: [
+        {
+          id: 2,
+          email: 'staff@example.invalid',
+          full_name: 'Staff User',
+          role: 'custodian',
+          is_active: true,
+          created_at: joinedDate,
+          last_login_at: lastLogin,
+        },
+        {
+          id: 3,
+          email: 'new.user@example.invalid',
+          full_name: 'New User',
+          role: 'student',
+          is_active: true,
+          created_at: joinedDate,
+          last_login_at: null,
+        },
+      ],
+    })
+
+    render(<UsersManagePage />)
+
+    expect(await screen.findByText('Staff User')).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Joined Date' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Last Active' })).toBeTruthy()
+    expect(screen.getAllByText(new Intl.DateTimeFormat(undefined, {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }).format(new Date(joinedDate)))).toHaveLength(2)
+    expect(screen.getByText(new Intl.DateTimeFormat(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(lastLogin)))).toBeTruthy()
+    expect(screen.getByText('Never')).toBeTruthy()
+  })
+
+  it('updates the displayed user count and label for the selected status filter', async () => {
+    api.get.mockResolvedValue({
+      data: [
+        { id: 2, email: 'active.one@example.invalid', full_name: 'Active One', role: 'custodian', is_active: true },
+        { id: 3, email: 'active.two@example.invalid', full_name: 'Active Two', role: 'student', is_active: true },
+        { id: 4, email: 'inactive@example.invalid', full_name: 'Inactive User', role: 'student', is_active: false },
+      ],
+    })
+
+    render(<UsersManagePage />)
+
+    expect(await screen.findByText('Active One')).toBeTruthy()
+    expect(screen.getByRole('status', { name: '3 Total users' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter users by status' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Active' }))
+    expect(screen.getByRole('status', { name: '2 Total active users' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter users by status' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Inactive' }))
+    expect(screen.getByRole('status', { name: '1 Total inactive users' })).toBeTruthy()
+  })
+
+  it('opens a user profile when their name is clicked', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        id_number: 'EMP-002',
+        course_year: 'BSIT 2',
+        department: 'CIS',
+        office: 'Room 12',
+        role: 'custodian',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View profile for Staff User' }))
+
+    const profile = await screen.findByRole('dialog', { name: 'Staff User' })
+    expect(within(profile).getByText('staff@example.invalid')).toBeTruthy()
+    expect(within(profile).getByText('EMP-002')).toBeTruthy()
+    expect(within(profile).queryByText('Course / Year')).toBeNull()
+    expect(within(profile).queryByText('BSIT 2')).toBeNull()
+    expect(within(profile).getByText('Room 12')).toBeTruthy()
+    fireEvent.click(within(profile).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Staff User' })).toBeNull()
+  })
+
+  it('shows course and year for student profiles', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'student@example.invalid',
+        full_name: 'Student User',
+        course_year: 'BSIT 2',
+        role: 'student',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View profile for Student User' }))
+
+    const profile = await screen.findByRole('dialog', { name: 'Student User' })
+    expect(within(profile).getByText('Course / Year')).toBeTruthy()
+    expect(within(profile).getByText('BSIT 2')).toBeTruthy()
+  })
+
+  it('updates account status from the Status dropdown instead of action buttons', async () => {
+    const activeAccount = {
+      id: 2,
+      email: 'staff@example.invalid',
+      full_name: 'Staff User',
+      role: 'custodian',
+      is_active: true,
+    }
+    api.get
+      .mockResolvedValueOnce({ data: [activeAccount] })
+      .mockResolvedValueOnce({ data: [{ ...activeAccount, is_active: false }] })
+
+    render(<UsersManagePage />)
+
+    expect(await screen.findByText('Staff User')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Status for Staff User' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Inactive' }))
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Confirm user change' })
+    expect(within(confirmation).getByText('Active to Inactive')).toBeTruthy()
+    expect(api.patch).not.toHaveBeenCalled()
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledWith('/users/2', { is_active: false })
+    })
+  })
+
+  it('asks for confirmation before changing a user role', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        role: 'custodian',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Role for Staff User' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Student' }))
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Confirm user change' })
+    expect(within(confirmation).getByText('Lab Custodian to Student')).toBeTruthy()
+    expect(api.patch).not.toHaveBeenCalled()
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledWith('/users/2', { role: 'student' })
+    })
+  })
+
+  it('lets a super administrator reset another local account and shows its one-time password', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        role: 'custodian',
+        is_active: true,
+        has_local_password: true,
+      }],
+    })
+    api.post.mockResolvedValue({
+      data: { temporary_password: 'Temp!9sHk2VxQpL7a' },
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset password' }))
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Confirm password reset' })
+    expect(api.post).not.toHaveBeenCalled()
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Reset password' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Temporary password generated' })).toBeTruthy()
+    expect(api.post).toHaveBeenCalledWith('/users/2/reset-password')
+    expect(screen.getByLabelText('Temporary password').value).toBe('Temp!9sHk2VxQpL7a')
+  })
+
+  it('lets a super administrator add a temporary local password to a Google-only student', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'student@slu.edu.ph',
+        full_name: 'Student User',
+        role: 'student',
+        is_active: true,
+        has_local_password: false,
+      }],
+    })
+    api.post.mockResolvedValue({
+      data: { temporary_password: 'Student!9sHk2VxQpL7a' },
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset password' }))
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Confirm password reset' })
+    expect(within(confirmation).getByText(/Google Sign-In will remain available/)).toBeTruthy()
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Reset password' }))
+
+    expect(await screen.findByRole('dialog', { name: 'Temporary password generated' })).toBeTruthy()
+    expect(api.post).toHaveBeenCalledWith('/users/2/reset-password')
+  })
+
+  it('cancels the in-app reset confirmation without sending a request', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        role: 'custodian',
+        is_active: true,
+        has_local_password: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset password' }))
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Confirm password reset' })
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Confirm password reset' })).toBeNull()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('does not offer password reset to non-super administrators', async () => {
+    authState.user = { id: 1, role: 'tril_admin' }
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        role: 'custodian',
+        is_active: true,
+        has_local_password: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+
+    expect(await screen.findByText('Staff User')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reset password' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+  })
+
+  it('lets a super administrator anonymize an account while retaining its history', async () => {
+    api.get
+      .mockResolvedValueOnce({
+        data: [{
+          id: 2,
+          email: 'staff@example.invalid',
+          full_name: 'Staff User',
+          role: 'custodian',
+          is_active: true,
+          has_local_password: false,
+        }],
+      })
+      .mockResolvedValueOnce({ data: [] })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+
+    const confirmation = await screen.findByRole('dialog', { name: 'Confirm account deletion' })
+    expect(within(confirmation).getByText(/Linked records and audit history will be retained/)).toBeTruthy()
+    expect(api.delete).not.toHaveBeenCalled()
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete account' }))
+
+    await waitFor(() => {
+      expect(api.delete).toHaveBeenCalledWith('/users/2')
+      expect(screen.queryByText('Staff User')).toBeNull()
+    })
+  })
+
+  it('filters and scrolls the user list using the inventory-style controls', async () => {
+    api.get.mockResolvedValue({
+      data: [
+        {
+          id: 2,
+          id_number: 'S002',
+          email: 'active.student@example.invalid',
+          full_name: 'Active Student',
+          course_year: 'BSIT 2',
+          department: 'CIS',
+          role: 'student',
+          is_active: true,
+        },
+        {
+          id: 3,
+          id_number: 'S003',
+          email: 'inactive.student@example.invalid',
+          full_name: 'Inactive Student',
+          course_year: 'BSIT 3',
+          department: 'CIS',
+          role: 'student',
+          is_active: false,
+        },
+        {
+          id: 4,
+          id_number: 'C004',
+          email: 'custodian@example.invalid',
+          full_name: 'Lab Custodian',
+          course_year: null,
+          department: 'IT',
+          role: 'custodian',
+          is_active: true,
+        },
+      ],
+    })
+
+    render(<UsersManagePage />)
+
+    expect(await screen.findByText('Active Student')).toBeTruthy()
+    const userList = screen.getByRole('region', { name: 'User accounts list' })
+    const scrollableRows = within(userList).getByRole('region', { name: 'Scrollable user rows' })
+    expect(scrollableRows.className).toContain('overflow-y-auto')
+
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Filter users by department' }))
+    expect(screen.getByRole('option', { name: 'CIS (TRIL)' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'ISTSD' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'IT' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by Student' }))
+    expect(within(userList).queryByText('custodian@example.invalid')).toBeNull()
+    expect(within(userList).getByText('Inactive Student')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Filter users by status' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Active' }))
+
+    expect(within(userList).getByText('Active Student')).toBeTruthy()
+    expect(within(userList).queryByText('Inactive Student')).toBeNull()
+  })
+
+  it('opens the add-user form from the action button', () => {
+    render(<UsersManagePage />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Users' }))
+
+    expect(screen.getByRole('dialog', { name: 'Add user' })).toBeTruthy()
+  })
+
+  it('keeps inactivity review management in the notification center', async () => {
+    render(<UsersManagePage />)
+
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith('/users', { params: undefined })
+    })
+    expect(screen.queryByText('Inactive account reviews')).toBeNull()
+    expect(api.get).not.toHaveBeenCalledWith('/users/inactivity-reviews')
+  })
+
+  it('creates an account and refreshes the current user list', async () => {
+    render(<UsersManagePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Users' }))
+    fireEvent.change(screen.getByLabelText('Full name'), {
+      target: { value: 'New Student' },
+    })
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'new.student@slu.edu.ph' },
+    })
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add user' }))
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/users', {
+        full_name: 'New Student',
+        email: 'new.student@slu.edu.ph',
+        id_number: null,
+        course_year: null,
+        role: 'student',
+      })
+      expect(screen.queryByRole('dialog', { name: 'Add user' })).toBeNull()
+    })
+  })
+})

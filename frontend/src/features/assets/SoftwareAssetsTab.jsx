@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import api from '../../api/client'
+import { PopupPresence } from '../../components/ui/PopupPresence'
 import { SoftwareAssetFormModal } from './SoftwareAssetFormModal'
 import { ConfirmationModal } from './ConfirmationModal'
 import { InventorySummaryCards } from './InventorySummaryCards'
@@ -349,30 +350,34 @@ export function SoftwareAssetsTab({ isSuperAdmin, isCustodian }) {
         </div>
       )}
 
-      {(creating || editingAsset) && (
-        <SoftwareAssetFormModal
-          asset={editingAsset}
-          mode={creating ? 'create' : 'edit'}
-          saving={saving}
-          onClose={() => {
-            setCreating(false)
-            setEditingAsset(null)
-          }}
-          onSubmit={submit}
-        />
-      )}
-      {archivingAsset && (
-        <ConfirmationModal
-          title="Archive this software asset?"
-          itemName={archivingAsset.product_name}
-          description="This item will be removed from active inventory."
-          confirmLabel="Archive"
-          confirmIcon={Archive}
-          tone="primary"
-          onCancel={() => setArchivingAsset(null)}
-          onConfirm={() => archiveSoftwareAsset(archivingAsset)}
-        />
-      )}
+      <PopupPresence show={creating || Boolean(editingAsset)}>
+        {(creating || editingAsset) && (
+          <SoftwareAssetFormModal
+            asset={editingAsset}
+            mode={creating ? 'create' : 'edit'}
+            saving={saving}
+            onClose={() => {
+              setCreating(false)
+              setEditingAsset(null)
+            }}
+            onSubmit={submit}
+          />
+        )}
+      </PopupPresence>
+      <PopupPresence show={Boolean(archivingAsset)}>
+        {archivingAsset && (
+          <ConfirmationModal
+            title="Archive this software asset?"
+            itemName={archivingAsset.product_name}
+            description="This item will be removed from active inventory."
+            confirmLabel="Archive"
+            confirmIcon={Archive}
+            tone="primary"
+            onCancel={() => setArchivingAsset(null)}
+            onConfirm={() => archiveSoftwareAsset(archivingAsset)}
+          />
+        )}
+      </PopupPresence>
     </div>
   )
 }

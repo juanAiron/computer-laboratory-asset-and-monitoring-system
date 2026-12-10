@@ -14,6 +14,7 @@ import {
 import api from '../../api/client'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { PopupPresence } from '../../components/ui/PopupPresence'
 import { TimePicker } from '../../components/ui/TimePicker'
 import { LabReservationForm } from '../labs/LabReservationForm'
 import { useAuth } from '../../hooks/useAuth'
@@ -59,9 +60,11 @@ function StatusBadge({ status }) {
   )
 }
 
-function ModalFrame({ title, description, onClose, children, wide = false }) {
+function ModalFrame({ title, description, onClose, children, wide = false, popupPresence = false }) {
   return (
     <div
+      data-popup-presence={popupPresence ? 'exiting' : undefined}
+      aria-hidden={popupPresence || undefined}
       className="fixed inset-0 z-[90] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
@@ -94,7 +97,7 @@ function ModalFrame({ title, description, onClose, children, wide = false }) {
   )
 }
 
-function BorrowItemForm({ reservations, onClose, onCreated }) {
+function BorrowItemForm({ reservations, onClose, onCreated, popupPresence = false }) {
   const [assets, setAssets] = useState([])
   const [loadingAssets, setLoadingAssets] = useState(true)
   const [assetsError, setAssetsError] = useState('')
@@ -157,6 +160,7 @@ function BorrowItemForm({ reservations, onClose, onCreated }) {
       title="Borrow an item"
       description="Request available equipment. Staff will confirm the checkout."
       onClose={onClose}
+      popupPresence={popupPresence}
     >
       <form onSubmit={submit} className="space-y-4 px-6 py-5">
         {assetsError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{assetsError}</p>}
@@ -647,27 +651,31 @@ export function MyBorrowsPage() {
         />
       )}
 
-      {modal === 'reservation' && (
-        <ModalFrame
-          title="Reserve a lab"
-          description="Choose a room and time for your upcoming class or activity."
-          onClose={() => setModal('')}
-          wide
-        >
+      <PopupPresence show={modal === 'reservation'}>
+        {modal === 'reservation' && (
+          <ModalFrame
+            title="Reserve a lab"
+            description="Choose a room and time for your upcoming class or activity."
+            onClose={() => setModal('')}
+            wide
+          >
           <LabReservationForm
             labs={labs}
             className="space-y-4 px-6 py-5"
             onCreated={() => submitFinished('Lab reservation submitted for review.')}
           />
-        </ModalFrame>
-      )}
-      {modal === 'borrow' && (
-        <BorrowItemForm
-          reservations={reservations}
-          onClose={() => setModal('')}
-          onCreated={() => submitFinished('Equipment request submitted for staff review.')}
-        />
-      )}
+          </ModalFrame>
+        )}
+      </PopupPresence>
+      <PopupPresence show={modal === 'borrow'}>
+        {modal === 'borrow' && (
+          <BorrowItemForm
+            reservations={reservations}
+            onClose={() => setModal('')}
+            onCreated={() => submitFinished('Equipment request submitted for staff review.')}
+          />
+        )}
+      </PopupPresence>
     </section>
   )
 }

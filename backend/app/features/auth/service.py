@@ -17,6 +17,7 @@ from app.core.security import (
     verify_google_slu_token,
 )
 from app.features.users.models import User, UserRole
+from app.features.users import service as user_service
 from app.shared.audit import AuditLog
 
 
@@ -33,7 +34,7 @@ def authenticate_google_user(db: Session, credential: str) -> tuple[User, str, s
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc))
 
     email = idinfo["email"].lower()
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email).with_for_update())
 
     if not user:
         raise HTTPException(
@@ -47,6 +48,7 @@ def authenticate_google_user(db: Session, credential: str) -> tuple[User, str, s
             detail="Your account has been deactivated.",
         )
 
+    user_service.record_successful_login(db, user)
     access_token, refresh_token = _issue_tokens_for_user(user)
     return user, access_token, refresh_token
 
@@ -84,6 +86,7 @@ def authenticate_break_glass_admin(db: Session, email: str, password: str) -> tu
         )
     )
     db.commit()
+    user_service.record_successful_login(db, user)
 
     access_token, refresh_token = _issue_tokens_for_user(user)
     return user, access_token, refresh_token
@@ -138,9 +141,9 @@ def register_local_user(db: Session, id_number: str, full_name: str, password: s
 def authenticate_local_user(db: Session, identifier: str, password: str) -> tuple[User, str, str]:
     normalized = identifier.strip().lower()
     if normalized.isdigit() and len(normalized) == 7:
-        user = db.scalar(select(User).where(User.id_number == normalized))
+        user = db.scalar(select(User).where(User.id_number == normalized).with_for_update())
     else:
-        user = db.scalar(select(User).where(User.email == normalized))
+        user = db.scalar(select(User).where(User.email == normalized).with_for_update())
 
     if not user:
         if normalized.isdigit():
@@ -171,6 +174,7 @@ def authenticate_local_user(db: Session, identifier: str, password: str) -> tupl
             detail="Incorrect password.",
         )
 
+    user_service.record_successful_login(db, user)
     access_token, refresh_token = _issue_tokens_for_user(user)
     return user, access_token, refresh_token
 

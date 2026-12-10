@@ -6,6 +6,7 @@ import {
   Cpu,
   Headphones,
   ImagePlus,
+  Import,
   Keyboard,
   Laptop,
   Monitor,
@@ -20,10 +21,13 @@ import {
 import api from '../../api/client'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { PopupPresence } from '../../components/ui/PopupPresence'
 import { MAC_ADDRESS_PATTERN } from '../../utils/validation'
 import { useAuth } from '../../hooks/useAuth'
 import { ROLES } from '../../utils/roles'
 import { AssetFormModal } from './AssetFormModal'
+import { AssetCsvImportModal } from './AssetCsvImportModal'
+import { parseAssetCsv } from './assetCsvImport'
 import { ConfirmationModal } from './ConfirmationModal'
 import { InventorySelect, InventoryStatusSelect } from './InventorySelect'
 import {
@@ -207,6 +211,10 @@ export function AssetsListPage() {
   const [archivingAsset, setArchivingAsset] = useState(null)
   const [savingAssetId, setSavingAssetId] = useState(null)
   const [creatingAsset, setCreatingAsset] = useState(false)
+  const [importingAssets, setImportingAssets] = useState(false)
+  const [assetCsvImportOpen, setAssetCsvImportOpen] = useState(false)
+  const [assetCsvImportError, setAssetCsvImportError] = useState('')
+  const [assetCsvImportMessage, setAssetCsvImportMessage] = useState('')
   const [assetEditLock, setAssetEditLock] = useState(null)
   const lockRequestVersionRef = useRef(0)
   const assetEditLockRef = useRef(null)
@@ -476,24 +484,20 @@ export function AssetsListPage() {
 
   const hardwareSummaryCards = [
     {
-      label: 'Total hardware assets',
-      value: assets.length,
-      detail: 'All registered hardware',
-    },
-    {
       label: 'Available',
       value: assets.filter((asset) => asset.status === 'available').length,
-      detail: 'Ready for deployment',
     },
     {
       label: 'Deployed',
       value: assets.filter((asset) => ['in_use', 'borrowed'].includes(asset.status)).length,
-      detail: 'Includes deployed and borrowed assets',
     },
     {
       label: 'Unavailable',
       value: assets.filter((asset) => ['under_repair', 'retired'].includes(asset.status)).length,
-      detail: 'Under repair or retired',
+    },
+    {
+      label: 'Total Hardware Assets',
+      value: assets.length,
     },
   ]
 
@@ -579,6 +583,68 @@ export function AssetsListPage() {
       setError(getErrorMessage(submitError, 'Unable to submit the inventory changes.'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const importAssetsCsv = async (file) => {
+    if (!file) return
+
+    setAssetCsvImportError('')
+    setAssetCsvImportMessage('')
+    let records
+    try {
+      if (!file.name.toLowerCase().endsWith('.csv')) {
+        throw new Error('Choose a CSV file to import hardware assets.')
+      }
+      records = parseAssetCsv(await file.text())
+    } catch (parseError) {
+      setAssetCsvImportError(parseError.message || 'Unable to read the CSV file.')
+      return
+    }
+
+    setImportingAssets(true)
+    setAssetCsvImportMessage(`Importing ${records.length} hardware asset${records.length === 1 ? '' : 's'}…`)
+    try {
+      let imported = 0
+      const failures = []
+      for (const { rowNumber, payload } of records) {
+        try {
+          await api.post('/assets', payload)
+          imported += 1
+        } catch (importError) {
+          const detail = importError.response?.data?.detail
+          const message = typeof detail === 'string'
+            ? detail
+            : Array.isArray(detail)
+              ? detail
+                .map((issue) => issue?.msg)
+                .filter((text) => typeof text === 'string')
+                .join('; ')
+              : ''
+          failures.push(
+            `Row ${rowNumber}: ${message || 'Unable to import this asset.'}`,
+          )
+        }
+      }
+
+      await loadInventory()
+      if (failures.length > 0) {
+        const errorDetails = failures.slice(0, 5).join(' ')
+        const remainingCount = failures.length - 5
+        setAssetCsvImportError(
+          `Imported ${imported} of ${records.length} assets. ${errorDetails}` +
+          (remainingCount > 0 ? ` ${remainingCount} more row(s) failed.` : ''),
+        )
+        setAssetCsvImportMessage('')
+      } else {
+        setNotice(`Imported ${imported} hardware asset${imported === 1 ? '' : 's'} from CSV.`)
+        setAssetCsvImportOpen(false)
+      }
+    } catch (importError) {
+      setAssetCsvImportError(getErrorMessage(importError, 'Unable to import the CSV file.'))
+      setAssetCsvImportMessage('')
+    } finally {
+      setImportingAssets(false)
     }
   }
 
@@ -967,13 +1033,14 @@ export function AssetsListPage() {
                     </span>
                   )}
                 </button>
-                {showMoreFilters && (
-                  <div
-                    id="inventory-more-filters"
-                    role="region"
-                    aria-label="Additional inventory filters"
-                    className="absolute right-0 top-full z-30 mt-2 w-[min(44rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-4 shadow-xl"
-                  >
+                <PopupPresence show={showMoreFilters} duration={160}>
+                  {showMoreFilters && (
+                    <div
+                      id="inventory-more-filters"
+                      role="region"
+                      aria-label="Additional inventory filters"
+                      className="absolute right-0 top-full z-30 mt-2 w-[min(44rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-4 shadow-xl"
+                    >
                     <div className="mb-3 flex items-center justify-between gap-3">
                       <h3 className="text-sm font-bold text-evergreen">More filters</h3>
                       {activeMoreFilterCount > 0 && (
@@ -1079,19 +1146,37 @@ export function AssetsListPage() {
                         </DropdownSelect>
                       </label>
                     </div>
-                  </div>
-                )}
+                    </div>
+                  )}
+                </PopupPresence>
               </div>
               {canManageInventory && (
-                <button
-                  type="button"
-                  aria-label="Add item"
-                  title="Add item"
-                  onClick={() => setCreatingAsset(true)}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-hunter-green text-white hover:bg-evergreen"
-                >
-                  <Plus className="h-5 w-5" aria-hidden="true" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Import hardware assets from CSV"
+                    title="Import hardware assets from CSV"
+                    disabled={importingAssets || loading}
+                    onClick={() => {
+                      setAssetCsvImportError('')
+                      setAssetCsvImportMessage('')
+                      setAssetCsvImportOpen(true)
+                    }}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-hunter-green text-hunter-green hover:bg-lime-cream disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Import className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Add item"
+                    title="Add item"
+                    onClick={() => setCreatingAsset(true)}
+                    disabled={importingAssets}
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-hunter-green text-white hover:bg-evergreen disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Plus className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -1147,13 +1232,14 @@ export function AssetsListPage() {
                         />
                       </div>
                     </button>
-                    {viewingAssetId === asset.id && (
-                      <div
-                        className="fixed inset-0 z-[80] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
-                        onMouseDown={(event) => {
-                          if (event.target === event.currentTarget) closeAssetEditor()
-                        }}
-                      >
+                    <PopupPresence show={viewingAssetId === asset.id}>
+                      {viewingAssetId === asset.id && (
+                        <div
+                          className="fixed inset-0 z-[80] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
+                          onMouseDown={(event) => {
+                            if (event.target === event.currentTarget) closeAssetEditor()
+                          }}
+                        >
                         <section
                           role="dialog"
                           aria-modal="true"
@@ -1210,8 +1296,8 @@ export function AssetsListPage() {
                                   </button>
                                 )}
                               </div>
-                            </div>
-                          )}
+                              </div>
+                            )}
                           <div className="min-h-0 overflow-y-auto bg-white px-4 py-4 sm:px-8">
                       <form onSubmit={(event) => {
                         event.preventDefault()
@@ -1408,6 +1494,7 @@ export function AssetsListPage() {
                         </section>
                       </div>
                     )}
+                    </PopupPresence>
                   </div>
                 )
               })}
@@ -1510,12 +1597,13 @@ export function AssetsListPage() {
         </div>
       )}
 
-      {viewingAssetImage && (
-        <div
-          role="presentation"
-          onClick={() => setViewingAssetImage(null)}
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/80 p-4"
-        >
+      <PopupPresence show={Boolean(viewingAssetImage)}>
+        {viewingAssetImage && (
+          <div
+            role="presentation"
+            onClick={() => setViewingAssetImage(null)}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/80 p-4"
+          >
           <section
             role="dialog"
             aria-modal="true"
@@ -1537,48 +1625,66 @@ export function AssetsListPage() {
               className="max-h-[calc(90vh-1.5rem)] max-w-[calc(90vw-1.5rem)] rounded-lg object-contain"
             />
           </section>
-        </div>
-      )}
+          </div>
+        )}
+      </PopupPresence>
 
-      {deletingAsset && (
-        <ConfirmationModal
-          title="Permanently delete asset?"
-          itemName={`${deletingAsset.name} (${deletingAsset.asset_tag || 'no tag assigned'})`}
-          description="This action cannot be undone."
-          note="Assets with linked history cannot be deleted. Return borrowed items before archiving them."
-          confirmLabel="Delete permanently"
-          confirmIcon={Trash2}
-          tone="danger"
-          onCancel={() => setDeletingAsset(null)}
-          onConfirm={() => deleteAsset(deletingAsset)}
-        />
-      )}
-      {archivingAsset && (
-        <ConfirmationModal
-          title="Archive this asset?"
-          itemName={`${archivingAsset.name} (${archivingAsset.asset_tag || 'no tag assigned'})`}
-          description="This item will be removed from active inventory."
-          confirmLabel="Archive"
-          confirmIcon={Archive}
-          tone="primary"
-          onCancel={() => setArchivingAsset(null)}
-          onConfirm={() => archiveAsset(archivingAsset)}
-        />
-      )}
+      <PopupPresence show={Boolean(deletingAsset)}>
+        {deletingAsset && (
+          <ConfirmationModal
+            title="Permanently delete asset?"
+            itemName={`${deletingAsset.name} (${deletingAsset.asset_tag || 'no tag assigned'})`}
+            description="This action cannot be undone."
+            note="Assets with linked history cannot be deleted. Return borrowed items before archiving them."
+            confirmLabel="Delete permanently"
+            confirmIcon={Trash2}
+            tone="danger"
+            onCancel={() => setDeletingAsset(null)}
+            onConfirm={() => deleteAsset(deletingAsset)}
+          />
+        )}
+      </PopupPresence>
+      <PopupPresence show={Boolean(archivingAsset)}>
+        {archivingAsset && (
+          <ConfirmationModal
+            title="Archive this asset?"
+            itemName={`${archivingAsset.name} (${archivingAsset.asset_tag || 'no tag assigned'})`}
+            description="This item will be removed from active inventory."
+            confirmLabel="Archive"
+            confirmIcon={Archive}
+            tone="primary"
+            onCancel={() => setArchivingAsset(null)}
+            onConfirm={() => archiveAsset(archivingAsset)}
+          />
+        )}
+      </PopupPresence>
 
-      {creatingAsset && (
-        <AssetFormModal
-          activeAssets={assets}
-          categories={categories}
-          labs={scheduleLabs}
-          mode="create"
-          saving={saving}
-          onClose={() => {
-            setCreatingAsset(false)
-          }}
-          onSubmit={submitNewAsset}
-        />
-      )}
+      <PopupPresence show={creatingAsset}>
+        {creatingAsset && (
+          <AssetFormModal
+            activeAssets={assets}
+            categories={categories}
+            labs={scheduleLabs}
+            mode="create"
+            saving={saving}
+            onClose={() => {
+              setCreatingAsset(false)
+            }}
+            onSubmit={submitNewAsset}
+          />
+        )}
+      </PopupPresence>
+      <PopupPresence show={assetCsvImportOpen}>
+        {assetCsvImportOpen && (
+          <AssetCsvImportModal
+            error={assetCsvImportError}
+            importing={importingAssets}
+            message={assetCsvImportMessage}
+            onClose={() => setAssetCsvImportOpen(false)}
+            onFileSelected={importAssetsCsv}
+          />
+        )}
+      </PopupPresence>
     </section>
   )
 }

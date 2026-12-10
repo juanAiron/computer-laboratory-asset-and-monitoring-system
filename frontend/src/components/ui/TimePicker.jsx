@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Clock3 } from "lucide-react";
+import { PopupPresence } from "./PopupPresence";
 
 function getMinutes(time) {
   const [hours, minutes] = time.slice(0, 5).split(":").map(Number);
@@ -32,11 +33,13 @@ export function TimePicker({
   const [menuPosition, setMenuPosition] = useState(null);
   const containerRef = useRef(null);
   const menuRef = useRef(null);
+  const lastMenuPositionRef = useRef(null);
   const triggerRef = useRef(null);
   const selectedOptionRef = useRef(null);
   const minMinutes = getMinutes(minTime);
   const maxMinutes = getMinutes(maxTime);
   const formattedValue = value ? formatTime(getMinutes(value)) : "Select time";
+  const renderedMenuPosition = menuPosition ?? lastMenuPositionRef.current;
   const options = Array.from(
     { length: Math.floor((maxMinutes - minMinutes) / stepMinutes) + 1 },
     (_, index) => {
@@ -93,7 +96,7 @@ export function TimePicker({
         Math.min(rect.left, window.innerWidth - width - viewportPadding),
       );
 
-      setMenuPosition({
+      const nextPosition = {
         left,
         width,
         maxHeight: Math.min(maxMenuHeight, availableHeight),
@@ -101,7 +104,9 @@ export function TimePicker({
         bottom: placeAbove
           ? window.innerHeight - rect.top + gap
           : undefined,
-      });
+      };
+      lastMenuPositionRef.current = nextPosition;
+      setMenuPosition(nextPosition);
     };
     const handleScroll = (event) => {
       if (menuRef.current?.contains(event.target)) return;
@@ -181,25 +186,25 @@ export function TimePicker({
         {formattedValue}
         <Clock3 className="h-4 w-4 text-hunter-green" aria-hidden="true" />
       </button>
-      {isOpen &&
-        menuPosition &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={`${id}-options`}
-            role="listbox"
-            aria-label={`${label} options`}
-            onKeyDown={handleKeyDown}
-            style={{
-              position: "fixed",
-              left: menuPosition.left,
-              top: menuPosition.top,
-              bottom: menuPosition.bottom,
-              width: menuPosition.width,
-              maxHeight: menuPosition.maxHeight,
-            }}
-            className="z-[120] overflow-y-auto rounded-xl border border-palm-leaf/40 bg-white p-2 shadow-xl"
-          >
+      {typeof document !== "undefined" && createPortal(
+        <PopupPresence show={isOpen && Boolean(menuPosition)} duration={160}>
+          {renderedMenuPosition && (
+            <div
+              ref={menuRef}
+              id={`${id}-options`}
+              role="listbox"
+              aria-label={`${label} options`}
+              onKeyDown={handleKeyDown}
+              style={{
+                position: "fixed",
+                left: renderedMenuPosition.left,
+                top: renderedMenuPosition.top,
+                bottom: renderedMenuPosition.bottom,
+                width: renderedMenuPosition.width,
+                maxHeight: renderedMenuPosition.maxHeight,
+              }}
+              className="z-[120] overflow-y-auto rounded-xl border border-palm-leaf/40 bg-white p-2 shadow-xl"
+            >
             <div className="grid grid-cols-1 gap-1">
               {options.map((option) => {
                 const selected = value === option.value;
@@ -227,9 +232,11 @@ export function TimePicker({
                 );
               })}
             </div>
-          </div>,
-          document.body,
-        )}
+            </div>
+          )}
+        </PopupPresence>,
+        document.body,
+      )}
       {validationMessage && (
         <p role="alert" className="mt-1 text-xs font-medium text-red-700">
           {validationMessage}

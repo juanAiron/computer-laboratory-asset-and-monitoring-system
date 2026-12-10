@@ -31,7 +31,7 @@ const TABS = [
 ]
 
 export function ProfilePage() {
-  const { user, updateProfile, updateProfilePhoto, logout } = useAuth()
+  const { user, changePassword: changeUserPassword, updateProfile, updateProfilePhoto, logout } = useAuth()
   const { t } = useTranslation()
   const fileInputRef = useRef(null)
   const [activeTab, setActiveTab] = useState('personal')
@@ -222,7 +222,7 @@ export function ProfilePage() {
     }
     setSaving(true)
     try {
-      await api.post('/users/me/password', {
+      await changeUserPassword({
         current_password: currentPassword,
         new_password: newPassword,
         confirm_password: confirmPassword,

@@ -3,7 +3,7 @@ import { Loader } from '../../components/ui/Loader'
 import { useAuth } from '../../hooks/useAuth'
 import { getRoleHomePath } from '../../utils/roles'
 
-export function ProtectedRoute({ allowedRoles }) {
+export function ProtectedRoute({ allowedRoles, allowPasswordChange = false }) {
   const { user, loading } = useAuth()
 
   if (loading) {
@@ -16,6 +16,14 @@ export function ProtectedRoute({ allowedRoles }) {
 
   if (!user) {
     return <Navigate to="/login" replace />
+  }
+
+  if (user.must_change_password && !allowPasswordChange) {
+    return <Navigate to="/password-change" replace />
+  }
+
+  if (allowPasswordChange && !user.must_change_password) {
+    return <Navigate to={getRoleHomePath(user)} replace />
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {

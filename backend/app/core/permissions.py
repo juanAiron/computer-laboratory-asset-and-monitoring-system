@@ -14,6 +14,21 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
+    return _get_current_user(credentials, db)
+
+
+def get_current_user_for_password_change(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    return _get_current_user(credentials, db, allow_password_change=True)
+
+
+def _get_current_user(
+    credentials: HTTPAuthorizationCredentials,
+    db: Session,
+    allow_password_change: bool = False,
+) -> User:
     try:
         payload = decode_token(credentials.credentials)
     except ValueError:
@@ -43,6 +58,11 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session has been revoked. Please sign in again.",
+        )
+    if user.must_change_password and not allow_password_change:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must change your password before continuing.",
         )
 
     return user

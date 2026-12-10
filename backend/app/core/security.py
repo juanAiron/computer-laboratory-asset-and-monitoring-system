@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import secrets
+import string
 from typing import Any
 
 import bcrypt
@@ -11,6 +13,22 @@ from app.core.config import settings
 
 def hash_password(plain_password: str) -> str:
     return bcrypt.hashpw(plain_password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def generate_temporary_password(length: int = 20) -> str:
+    if length < 4:
+        raise ValueError("Temporary passwords must be at least 4 characters")
+
+    password = [
+        secrets.choice(string.ascii_uppercase),
+        secrets.choice(string.ascii_lowercase),
+        secrets.choice(string.digits),
+        secrets.choice(string.punctuation),
+    ]
+    alphabet = string.ascii_letters + string.digits + string.punctuation
+    password.extend(secrets.choice(alphabet) for _ in range(length - len(password)))
+    secrets.SystemRandom().shuffle(password)
+    return "".join(password)
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:

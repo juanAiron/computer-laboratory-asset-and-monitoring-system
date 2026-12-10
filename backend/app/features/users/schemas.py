@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from pydantic import BaseModel, EmailStr, model_validator
 from app.core.config import settings
 from app.features.users.models import UserRole
@@ -64,6 +65,46 @@ class UserResponse(BaseModel):
     activity_visibility: str
     role: UserRole
     is_active: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class UserAdminResponse(UserResponse):
+    has_local_password: bool
+    last_login_at: datetime | None = None
+
+
+class AdminPasswordResetResponse(BaseModel):
+    temporary_password: str
+
+
+class UserInactivityReviewResponse(BaseModel):
+    id: int
+    user_id: int
+    inactive_since: datetime
+    last_login_at: datetime | None
+    detected_at: datetime
+    account_name_snapshot: str
+    account_email_snapshot: str
+    status: str
+    decision: str | None
+    reviewed_at: datetime | None
+    reviewed_by_id: int | None
+
+    model_config = {"from_attributes": True}
+
+
+class UserInactivityReviewResolve(BaseModel):
+    decision: Literal["reactivate", "anonymize"]
+
+
+class UserActionLogResponse(BaseModel):
+    id: int
+    action: str
+    entity_type: str
+    entity_id: int | None
+    details: str | None
     created_at: datetime
 
     model_config = {"from_attributes": True}

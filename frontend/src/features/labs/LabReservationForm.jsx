@@ -4,6 +4,7 @@ import { Plus, X } from 'lucide-react'
 import api from '../../api/client'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { PopupPresence } from '../../components/ui/PopupPresence'
 import { TimePicker } from '../../components/ui/TimePicker'
 import { formatLabRoomName } from '../assets/inventoryFormatters'
 import { useAuth } from '../../hooks/useAuth'
@@ -506,15 +507,17 @@ export function LabReservationForm({
         </div>
       </div>
 
-      {isStudent && participantsOpen && createPortal(
-        <div
-          className="fixed inset-0 z-[130] flex items-center justify-center bg-evergreen/60 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setParticipantsOpen(false)
-            }
-          }}
-        >
+      {isStudent && typeof document !== 'undefined' && createPortal(
+        <PopupPresence show={participantsOpen}>
+          {participantsOpen && (
+            <div
+              className="fixed inset-0 z-[130] flex items-center justify-center bg-evergreen/60 p-4"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget) {
+                  setParticipantsOpen(false)
+                }
+              }}
+            >
           <section
             ref={participantDialogRef}
             role="dialog"
@@ -622,7 +625,9 @@ export function LabReservationForm({
               </button>
             </footer>
           </section>
-        </div>,
+            </div>
+          )}
+        </PopupPresence>,
         document.body,
       )}
 

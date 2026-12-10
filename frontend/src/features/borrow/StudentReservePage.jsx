@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react'
 import api from '../../api/client'
+import { PopupPresence } from '../../components/ui/PopupPresence'
 import { formatLabRoomName } from '../assets/inventoryFormatters'
 import { ClassSessionsPage } from '../sessions/ClassSessionsPage'
 import { LabReservationForm } from '../labs/LabReservationForm'
@@ -343,15 +344,16 @@ export function StudentReservePage() {
         )}
       </section>
 
-      {showApprovalWarning && (
-        <div
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setShowApprovalWarning(false)
-            }
-          }}
-        >
+      <PopupPresence show={showApprovalWarning}>
+        {showApprovalWarning && (
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setShowApprovalWarning(false)
+              }
+            }}
+          >
           <section
             role="dialog"
             aria-modal="true"
@@ -404,19 +406,21 @@ export function StudentReservePage() {
               </button>
             </div>
           </section>
-        </div>
-      )}
+          </div>
+        )}
+      </PopupPresence>
 
-      {reservationToCancel && (
-        <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !isCancelling) {
-              setReservationToCancel(null)
-              setCancelError('')
-            }
-          }}
-        >
+      <PopupPresence show={Boolean(reservationToCancel)}>
+        {reservationToCancel && (
+          <div
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget && !isCancelling) {
+                setReservationToCancel(null)
+                setCancelError('')
+              }
+            }}
+          >
           <section
             role="alertdialog"
             aria-modal="true"
@@ -485,16 +489,18 @@ export function StudentReservePage() {
               </button>
             </div>
           </section>
-        </div>
-      )}
+          </div>
+        )}
+      </PopupPresence>
 
-      {notice && (
-        <div
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setNotice('')
-          }}
-        >
+      <PopupPresence show={Boolean(notice)}>
+        {notice && (
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setNotice('')
+            }}
+          >
           <section
             role="dialog"
             aria-modal="true"
@@ -539,16 +545,18 @@ export function StudentReservePage() {
               </button>
             </div>
           </section>
-        </div>
-      )}
+          </div>
+        )}
+      </PopupPresence>
 
-      {activeModal && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/50 p-3 md:left-[var(--app-sidebar-width)] md:p-6"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setActiveModal('')
-          }}
-        >
+      <PopupPresence show={Boolean(activeModal)}>
+        {activeModal && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/50 p-3 md:left-[var(--app-sidebar-width)] md:p-6"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setActiveModal('')
+            }}
+          >
           <section
             role="dialog"
             aria-modal="true"
@@ -608,8 +616,9 @@ export function StudentReservePage() {
               )}
             </div>
           </section>
-        </div>
-      )}
+          </div>
+        )}
+      </PopupPresence>
     </div>
   )
 }

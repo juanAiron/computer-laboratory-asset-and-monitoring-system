@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import {
   ClipboardCheck,
+  FileClock,
   FileSpreadsheet,
   HandHelping,
   LayoutDashboard,
@@ -28,6 +29,7 @@ export const NAV_ITEMS = [
   { to: '/scan', label: 'Quick Scan', icon: ScanLine, roles: [ROLES.CUSTODIAN, ROLES.TRIL_ADMIN] },
   { to: '/assets', label: 'Inventory', icon: Server, roles: [ROLES.SUPER_ADMIN, ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
   { to: '/loans', label: 'Reservation', icon: HandHelping, roles: [ROLES.SUPER_ADMIN, ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
+  { to: '/logs', label: 'Logs', icon: FileClock, roles: [ROLES.SUPER_ADMIN] },
   { to: '/my-loans', label: 'My Borrowed Items', studentLabel: 'Borrow Items', instructorLabel: 'Reservation', icon: HandHelping, roles: [ROLES.STUDENT, ROLES.INSTRUCTOR] },
   { to: '/consumables', label: 'Consumables', icon: Package, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
   { to: '/repairs', label: 'Repair Tickets', icon: Wrench, roles: Object.values(ROLES) },
@@ -47,6 +49,7 @@ export function Sidebar({ collapsed = false, onToggle }) {
     ? STUDENT_NAV_ITEMS
     : NAV_ITEMS.filter(
       (item) => !HIDDEN_SIDEBAR_ROUTES.has(item.to)
+        && !(user?.role === ROLES.SUPER_ADMIN && item.to === '/my-loans')
         && (user?.role === ROLES.SUPER_ADMIN || item.roles.includes(user?.role)),
     )
 

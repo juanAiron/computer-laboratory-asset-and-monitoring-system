@@ -74,6 +74,13 @@ export function AuthProvider({ children }) {
     return data.detail
   }, [])
 
+  const changePassword = useCallback(async (payload) => {
+    const { data } = await api.post('/users/me/password', payload)
+    setAccessToken(data.access_token)
+    setUser(data.user)
+    return data.user
+  }, [])
+
   const updateProfile = useCallback(async (payload) => {
     const { data } = await api.patch('/users/me', payload)
     setUser((current) => ({ ...current, ...data }))
@@ -109,6 +116,7 @@ export function AuthProvider({ children }) {
         signupLocal,
         forgotPassword,
         resetPassword,
+        changePassword,
         updateProfile,
         updateProfilePhoto,
         logout,

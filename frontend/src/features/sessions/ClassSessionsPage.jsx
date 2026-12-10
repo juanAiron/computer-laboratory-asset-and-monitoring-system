@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import api from "../../api/client";
 import { TimePicker } from "../../components/ui/TimePicker";
+import { PopupPresence } from "../../components/ui/PopupPresence";
 import { InstructorAvatar } from "../instructors/InstructorAvatar";
 import { useAuth } from "../../hooks/useAuth";
 import { useTranslation } from "../../utils/i18n";
@@ -147,12 +148,14 @@ function InstructorPicker({
   const containerRef = useRef(null);
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
+  const lastMenuPositionRef = useRef(null);
   const optionRefs = useRef([]);
   const selectedIndex = instructors.findIndex(
     (instructor) => String(instructor.id) === value,
   );
   const selectedInstructor =
     selectedIndex >= 0 ? instructors[selectedIndex] : null;
+  const renderedMenuPosition = menuPosition ?? lastMenuPositionRef.current;
   const filteredInstructors = instructors.filter((instructor) =>
     instructor.full_name.toLowerCase().includes(searchQuery.toLowerCase()),
   );
@@ -206,7 +209,7 @@ function InstructorPicker({
         Math.min(rect.left, window.innerWidth - width - viewportPadding),
       );
 
-      setMenuPosition({
+      const nextPosition = {
         left,
         width,
         maxHeight: Math.min(maxMenuHeight, availableHeight),
@@ -214,7 +217,9 @@ function InstructorPicker({
         bottom: placeAbove
           ? window.innerHeight - rect.top + gap
           : undefined,
-      });
+      };
+      lastMenuPositionRef.current = nextPosition;
+      setMenuPosition(nextPosition);
     };
 
     updateMenuPosition();
@@ -373,24 +378,24 @@ function InstructorPicker({
         }`}
         aria-hidden="true"
       />
-      {isOpen &&
-        menuPosition &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id="schedule-instructor-options"
-            role="listbox"
-            aria-label={label}
-            style={{
-              position: "fixed",
-              left: menuPosition.left,
-              top: menuPosition.top,
-              bottom: menuPosition.bottom,
-              width: menuPosition.width,
-              maxHeight: menuPosition.maxHeight,
-            }}
-            className="z-[80] overflow-y-auto rounded-lg border border-palm-leaf/40 bg-white p-1 shadow-xl"
-          >
+      {typeof document !== "undefined" && createPortal(
+        <PopupPresence show={isOpen && Boolean(menuPosition)} duration={160}>
+          {renderedMenuPosition && (
+            <div
+              ref={menuRef}
+              id="schedule-instructor-options"
+              role="listbox"
+              aria-label={label}
+              style={{
+                position: "fixed",
+                left: renderedMenuPosition.left,
+                top: renderedMenuPosition.top,
+                bottom: renderedMenuPosition.bottom,
+                width: renderedMenuPosition.width,
+                maxHeight: renderedMenuPosition.maxHeight,
+              }}
+              className="z-[80] overflow-y-auto rounded-lg border border-palm-leaf/40 bg-white p-1 shadow-xl"
+            >
             {filteredInstructors.map((instructor, index) => {
               const selected = String(instructor.id) === value;
               const active = activeIndex === index;
@@ -420,9 +425,11 @@ function InstructorPicker({
                 {emptyMessage}
               </p>
             )}
-          </div>,
-          document.body,
-        )}
+            </div>
+          )}
+        </PopupPresence>,
+        document.body,
+      )}
       {isInvalid && (
         <p role="alert" className="mt-1 text-xs font-medium text-red-700">
           Select an active instructor before saving.
@@ -884,8 +891,9 @@ export function ClassSessionsPage({ inModal = false } = {}) {
       </div>
 
       <section
+        key={selectedRoom}
         aria-live="polite"
-        className="mt-6 rounded-xl border border-palm-leaf/30 bg-white p-5 shadow-sm md:p-6"
+        className="room-schedule-transition mt-6 rounded-xl border border-palm-leaf/30 bg-white p-5 shadow-sm md:p-6"
       >
         {selectedRoom ? (
           <>
@@ -1120,7 +1128,8 @@ export function ClassSessionsPage({ inModal = false } = {}) {
               </p>
             )}
 
-            {formOpen && canEdit && (
+            <PopupPresence show={formOpen && canEdit}>
+              {formOpen && canEdit && (
               <div
                 className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-evergreen/60 p-4"
                 onMouseDown={(event) => {
@@ -1392,7 +1401,8 @@ export function ClassSessionsPage({ inModal = false } = {}) {
                   </div>
                 </form>
               </div>
-            )}
+              )}
+            </PopupPresence>
           </>
         ) : (
           <p className="text-sm text-hunter-green">
@@ -1400,15 +1410,16 @@ export function ClassSessionsPage({ inModal = false } = {}) {
           </p>
         )}
       </section>
-      {viewingSchedule && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-evergreen/60 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              setViewingSchedule(null);
-            }
-          }}
-        >
+      <PopupPresence show={Boolean(viewingSchedule)}>
+        {viewingSchedule && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-evergreen/60 p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setViewingSchedule(null);
+              }
+            }}
+          >
           <section
             role="dialog"
             aria-modal="true"
@@ -1527,17 +1538,19 @@ export function ClassSessionsPage({ inModal = false } = {}) {
               )}
             </div>
           </section>
-        </div>
-      )}
-      {scheduleToDelete && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-evergreen/60 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
-              closeDeleteConfirmation();
-            }
-          }}
-        >
+          </div>
+        )}
+      </PopupPresence>
+      <PopupPresence show={Boolean(scheduleToDelete)}>
+        {scheduleToDelete && (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-evergreen/60 p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                closeDeleteConfirmation();
+              }
+            }}
+          >
           <section
             role="alertdialog"
             aria-modal="true"
@@ -1599,12 +1612,13 @@ export function ClassSessionsPage({ inModal = false } = {}) {
               </button>
             </div>
           </section>
-        </div>
-      )}
-      {isSuperAdmin &&
-        roomFormOpen &&
-        createPortal(
-          <div
+          </div>
+        )}
+      </PopupPresence>
+      {isSuperAdmin && typeof document !== "undefined" && createPortal(
+        <PopupPresence show={roomFormOpen}>
+          {roomFormOpen && (
+            <div
             className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/60 p-4"
             onMouseDown={(event) => {
               if (
@@ -1718,12 +1732,15 @@ export function ClassSessionsPage({ inModal = false } = {}) {
                 </button>
               </div>
             </form>
-          </div>,
-          document.body,
-        )}
-      {roomToDelete &&
-        createPortal(
-          <div
+            </div>
+          )}
+        </PopupPresence>,
+        document.body,
+      )}
+      {typeof document !== "undefined" && createPortal(
+        <PopupPresence show={Boolean(roomToDelete)}>
+          {roomToDelete && (
+            <div
             className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/60 p-4"
             onMouseDown={(event) => {
               if (
@@ -1798,9 +1815,11 @@ export function ClassSessionsPage({ inModal = false } = {}) {
                 </button>
               </div>
             </section>
-          </div>,
-          document.body,
-        )}
+            </div>
+          )}
+        </PopupPresence>,
+        document.body,
+      )}
     </div>
   );
 }

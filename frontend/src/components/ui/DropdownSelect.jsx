@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
+import { PopupPresence } from "./PopupPresence";
 
 function getOptions(children) {
   return Children.toArray(children)
@@ -41,6 +42,7 @@ export function DropdownSelect({
   const [menuPosition, setMenuPosition] = useState(null);
   const containerRef = useRef(null);
   const menuRef = useRef(null);
+  const lastMenuPositionRef = useRef(null);
   const triggerRef = useRef(null);
   const selectedOptionRef = useRef(null);
   const generatedId = useId();
@@ -48,6 +50,7 @@ export function DropdownSelect({
   const selectedValue = String(value ?? "");
   const selectedOption = options.find((option) => option.value === selectedValue);
   const listboxId = `${id || generatedId}-options`;
+  const renderedMenuPosition = menuPosition ?? lastMenuPositionRef.current;
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -91,7 +94,7 @@ export function DropdownSelect({
         Math.min(rect.left, window.innerWidth - width - viewportPadding),
       );
 
-      setMenuPosition({
+      const nextPosition = {
         left,
         width,
         maxHeight: Math.min(maxMenuHeight, availableHeight),
@@ -99,7 +102,9 @@ export function DropdownSelect({
         bottom: placeAbove
           ? window.innerHeight - rect.top + gap
           : undefined,
-      });
+      };
+      lastMenuPositionRef.current = nextPosition;
+      setMenuPosition(nextPosition);
     };
     const handleScroll = (event) => {
       if (menuRef.current?.contains(event.target)) return;
@@ -178,24 +183,24 @@ export function DropdownSelect({
           aria-hidden="true"
         />
       </button>
-      {isOpen &&
-        menuPosition &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={listboxId}
-            role="listbox"
-            aria-label={ariaLabel}
-            style={{
-              position: "fixed",
-              left: menuPosition.left,
-              top: menuPosition.top,
-              bottom: menuPosition.bottom,
-              width: menuPosition.width,
-              maxHeight: menuPosition.maxHeight,
-            }}
-            className="z-[120] overflow-y-auto rounded-xl border border-palm-leaf/40 bg-white p-2 shadow-xl"
-          >
+      {typeof document !== "undefined" && createPortal(
+        <PopupPresence show={isOpen && Boolean(menuPosition)} duration={160}>
+          {renderedMenuPosition && (
+            <div
+              ref={menuRef}
+              id={listboxId}
+              role="listbox"
+              aria-label={ariaLabel}
+              style={{
+                position: "fixed",
+                left: renderedMenuPosition.left,
+                top: renderedMenuPosition.top,
+                bottom: renderedMenuPosition.bottom,
+                width: renderedMenuPosition.width,
+                maxHeight: renderedMenuPosition.maxHeight,
+              }}
+              className="z-[120] overflow-y-auto rounded-xl border border-palm-leaf/40 bg-white p-2 shadow-xl"
+            >
             <div className="grid grid-cols-1 gap-1">
               {options.map((option) => {
                 const selected = selectedValue === option.value;
@@ -237,9 +242,11 @@ export function DropdownSelect({
                 );
               })}
             </div>
-          </div>,
-          document.body,
-        )}
+            </div>
+          )}
+        </PopupPresence>,
+        document.body,
+      )}
       {isInvalid && (
         <p role="alert" className="mt-1 text-xs font-medium text-red-700">
           {requiredMessage}

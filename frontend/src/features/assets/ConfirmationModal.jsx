@@ -11,6 +11,7 @@ export function ConfirmationModal({
   tone = 'danger',
   onConfirm,
   onCancel,
+  popupPresence = false,
 }) {
   const titleId = useId()
   const isDanger = tone === 'danger'
@@ -26,6 +27,8 @@ export function ConfirmationModal({
 
   return (
     <div
+      data-popup-presence={popupPresence ? 'exiting' : undefined}
+      aria-hidden={popupPresence || undefined}
       className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onCancel()

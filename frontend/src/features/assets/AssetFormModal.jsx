@@ -81,6 +81,7 @@ export function AssetFormModal({
   saving,
   onClose,
   onSubmit,
+  popupPresence = false,
 }) {
   const [imageFile, setImageFile] = useState(null)
   const [imageError, setImageError] = useState('')
@@ -221,7 +222,11 @@ export function AssetFormModal({
   const labelClass = 'block text-xs font-semibold text-evergreen'
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]">
+    <div
+      data-popup-presence={popupPresence ? 'exiting' : undefined}
+      aria-hidden={popupPresence || undefined}
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
+    >
       <form
         onSubmit={submit}
         className="max-h-[90vh] w-full max-w-7xl overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl"

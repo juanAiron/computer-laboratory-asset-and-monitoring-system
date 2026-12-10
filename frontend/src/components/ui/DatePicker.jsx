@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { PopupPresence } from "./PopupPresence";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const CALENDAR_WIDTH = 336;
@@ -72,9 +73,11 @@ export function DatePicker({
   const containerRef = useRef(null);
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
+  const lastMenuPositionRef = useRef(null);
   const generatedId = useId();
   const calendarId = `${id || generatedId}-calendar`;
   const selectedDate = parseDate(value);
+  const renderedMenuPosition = menuPosition ?? lastMenuPositionRef.current;
   const minimumDate = parseDate(minDate);
   const maximumDate = parseDate(maxDate);
   const today = toDateValue(new Date());
@@ -149,7 +152,7 @@ export function DatePicker({
         ),
       );
 
-      setMenuPosition({
+      const nextPosition = {
         left,
         width,
         maxHeight: Math.min(
@@ -160,7 +163,9 @@ export function DatePicker({
         bottom: placeAbove
           ? window.innerHeight - rect.top + gap
           : undefined,
-      });
+      };
+      lastMenuPositionRef.current = nextPosition;
+      setMenuPosition(nextPosition);
     };
     const handleScroll = (event) => {
       if (menuRef.current?.contains(event.target)) return;
@@ -260,24 +265,24 @@ export function DatePicker({
           aria-hidden="true"
         />
       </button>
-      {isOpen &&
-        menuPosition &&
-        createPortal(
-          <div
-            ref={menuRef}
-            id={calendarId}
-            role="dialog"
-            aria-label={`${label} calendar`}
-            style={{
-              position: "fixed",
-              left: menuPosition.left,
-              top: menuPosition.top,
-              bottom: menuPosition.bottom,
-              width: menuPosition.width,
-              maxHeight: menuPosition.maxHeight,
-            }}
-            className="theme-date-menu z-[120] overflow-y-auto rounded-xl border border-palm-leaf/40 bg-white p-3 shadow-xl"
-          >
+      {typeof document !== "undefined" && createPortal(
+        <PopupPresence show={isOpen && Boolean(menuPosition)}>
+          {renderedMenuPosition && (
+            <div
+              ref={menuRef}
+              id={calendarId}
+              role="dialog"
+              aria-label={`${label} calendar`}
+              style={{
+                position: "fixed",
+                left: renderedMenuPosition.left,
+                top: renderedMenuPosition.top,
+                bottom: renderedMenuPosition.bottom,
+                width: renderedMenuPosition.width,
+                maxHeight: renderedMenuPosition.maxHeight,
+              }}
+              className="theme-date-menu z-[120] overflow-y-auto rounded-xl border border-palm-leaf/40 bg-white p-3 shadow-xl"
+            >
             <div className="mb-3 flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-evergreen">
                 {formatMonth(visibleMonth)}
@@ -395,9 +400,11 @@ export function DatePicker({
                 Today
               </button>
             </div>
-          </div>,
-          document.body,
-        )}
+            </div>
+          )}
+        </PopupPresence>,
+        document.body,
+      )}
       {validationMessage && (
         <p role="alert" className="mt-1 text-xs font-medium text-red-700">
           {validationMessage}

@@ -6,19 +6,19 @@ from pathlib import Path
 import shutil
 import uuid
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from fastapi import UploadFile
-from app.core.security import hash_password, verify_password
+from app.core.security import generate_temporary_password, hash_password, verify_password
 
 from app.core.config import settings
-from app.features.users.models import User, UserRole
+from app.features.users.models import User, UserInactivityReview, UserRole
 from app.features.users.schemas import CSVImportResult, PasswordChange, ProfileUpdate, UserCreate, UserUpdate
 from app.shared.audit import AuditLog
 
 
 def list_users(db: Session, search: str | None = None, role: UserRole | None = None) -> list[User]:
-    stmt = select(User).order_by(User.full_name.asc())
+    stmt = select(User).where(User.is_archived.is_(False)).order_by(User.full_name.asc())
     if role:
         stmt = stmt.where(User.role == role)
     if search:
@@ -95,7 +95,7 @@ def create_user(db: Session, payload: UserCreate, actor: User) -> User:
 
 def update_user(db: Session, user_id: int, payload: UserUpdate, actor: User) -> User:
     user = db.get(User, user_id)
-    if not user:
+    if not user or user.is_archived:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
     if payload.id_number is not None:
@@ -109,9 +109,22 @@ def update_user(db: Session, user_id: int, payload: UserUpdate, actor: User) -> 
         user.token_version += 1
     if payload.is_active is not None and payload.is_active != user.is_active:
         user.is_active = payload.is_active
-        user.deactivated_at = None if payload.is_active else datetime.now(timezone.utc)
-        if not payload.is_active:
-            user.token_version += 1
+        changed_at = datetime.now(timezone.utc)
+        user.deactivated_at = None if payload.is_active else changed_at
+        user.token_version += 1
+        if payload.is_active:
+            user.last_login_at = changed_at
+            pending_reviews = db.scalars(
+                select(UserInactivityReview).where(
+                    UserInactivityReview.user_id == user.id,
+                    UserInactivityReview.status == "pending",
+                )
+            ).all()
+            for review in pending_reviews:
+                review.status = "reactivated"
+                review.decision = "reactivate"
+                review.reviewed_at = changed_at
+                review.reviewed_by_id = actor.id
 
     db.add(
         AuditLog(
@@ -125,6 +138,248 @@ def update_user(db: Session, user_id: int, payload: UserUpdate, actor: User) -> 
     db.commit()
     db.refresh(user)
     return user
+
+
+def reset_user_password(db: Session, user_id: int, actor: User) -> str:
+    if user_id == actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Use the account password-change flow to update your own password.",
+        )
+
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if not user or user.is_archived:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if not user.password_hash and user.role != UserRole.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This account does not use a local password.",
+        )
+
+    temporary_password = generate_temporary_password()
+    user.password_hash = hash_password(temporary_password)
+    user.must_change_password = True
+    user.token_version += 1
+    db.add(
+        AuditLog(
+            actor_id=actor.id,
+            action="USER_PASSWORD_RESET_BY_ADMIN",
+            entity_type="user",
+            entity_id=user.id,
+            details="Super Administrator reset the local password; a change is required at next sign-in.",
+        )
+    )
+    db.commit()
+    return temporary_password
+
+
+def _anonymize_user(user: User, anonymized_at: datetime) -> None:
+    user.email = f"deleted-user-{user.id}@deleted.invalid"
+    user.id_number = None
+    user.full_name = f"Deleted user #{user.id}"
+    user.course_year = None
+    user.profile_photo_url = None
+    user.department = None
+    user.office = None
+    user.password_hash = None
+    user.must_change_password = False
+    user.is_active = False
+    user.is_archived = True
+    user.deactivated_at = anonymized_at
+    user.token_version += 1
+
+
+def delete_user_account(db: Session, user_id: int, actor: User) -> None:
+    if user_id == actor.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You cannot delete your own account.",
+        )
+
+    user = db.scalar(select(User).where(User.id == user_id).with_for_update())
+    if not user or user.is_archived:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.role == UserRole.SUPER_ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Super Administrator accounts cannot be deleted here.",
+        )
+
+    deleted_at = datetime.now(timezone.utc)
+    _anonymize_user(user, deleted_at)
+
+    pending_reviews = db.scalars(
+        select(UserInactivityReview).where(
+            UserInactivityReview.user_id == user.id,
+            UserInactivityReview.status == "pending",
+        )
+    ).all()
+    for review in pending_reviews:
+        review.status = "anonymized"
+        review.decision = "anonymize"
+        review.reviewed_at = deleted_at
+        review.reviewed_by_id = actor.id
+
+    db.add(
+        AuditLog(
+            actor_id=actor.id,
+            action="USER_ACCOUNT_ANONYMIZED",
+            entity_type="user",
+            entity_id=user.id,
+            details="Super Administrator anonymized the account; linked records and audit history were retained.",
+        )
+    )
+    db.commit()
+
+
+def record_successful_login(db: Session, user: User) -> None:
+    user.last_login_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(user)
+
+
+def process_inactive_accounts(
+    db: Session,
+    now: datetime | None = None,
+) -> int:
+    detected_at = now or datetime.now(timezone.utc)
+    try:
+        cutoff = detected_at.replace(year=detected_at.year - 4)
+    except ValueError:
+        cutoff = detected_at.replace(year=detected_at.year - 4, day=28)
+
+    users = db.scalars(
+        select(User)
+        .where(
+            User.is_active.is_(True),
+            User.is_archived.is_(False),
+            func.coalesce(User.last_login_at, User.created_at) <= cutoff,
+        )
+        .with_for_update()
+    ).all()
+    deactivated_count = 0
+
+    for user in users:
+        inactive_since = user.last_login_at or user.created_at
+        existing_review = db.scalar(
+            select(UserInactivityReview.id).where(
+                UserInactivityReview.user_id == user.id,
+                UserInactivityReview.inactive_since == inactive_since,
+            )
+        )
+        if existing_review:
+            continue
+
+        user.is_active = False
+        user.deactivated_at = detected_at
+        user.token_version += 1
+        db.add(
+            UserInactivityReview(
+                user_id=user.id,
+                inactive_since=inactive_since,
+                last_login_at=user.last_login_at,
+                detected_at=detected_at,
+                account_name_snapshot=user.full_name,
+                account_email_snapshot=user.email,
+                status="pending",
+            )
+        )
+        db.add(
+            AuditLog(
+                actor_id=None,
+                action="USER_AUTO_DEACTIVATED",
+                entity_type="user",
+                entity_id=user.id,
+                details="Account deactivated after four years without a successful login.",
+            )
+        )
+        deactivated_count += 1
+
+    if deactivated_count:
+        db.commit()
+    else:
+        db.rollback()
+    return deactivated_count
+
+
+def list_inactivity_reviews(db: Session) -> list[UserInactivityReview]:
+    return list(
+        db.scalars(
+            select(UserInactivityReview)
+            .where(UserInactivityReview.status == "pending")
+            .order_by(UserInactivityReview.detected_at.desc(), UserInactivityReview.id.desc())
+        ).all()
+    )
+
+
+def resolve_inactivity_review(
+    db: Session,
+    review_id: int,
+    actor: User,
+    decision: str,
+) -> UserInactivityReview:
+    review = db.get(UserInactivityReview, review_id)
+    if not review:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inactivity review not found")
+    if review.status != "pending":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This inactivity review has already been resolved")
+
+    user = db.get(User, review.user_id)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reviewed user account not found")
+
+    reviewed_at = datetime.now(timezone.utc)
+    review.reviewed_at = reviewed_at
+    review.reviewed_by_id = actor.id
+    review.decision = decision
+    review.status = "anonymized" if decision == "anonymize" else "reactivated"
+
+    if decision == "reactivate":
+        user.is_active = True
+        user.deactivated_at = None
+        user.last_login_at = reviewed_at
+        user.token_version += 1
+        audit_action = "USER_REACTIVATED_AFTER_INACTIVITY"
+        audit_details = "Super Administrator reactivated the account and reset its inactivity period."
+    else:
+        _anonymize_user(user, reviewed_at)
+        audit_action = "USER_ANONYMIZED_AFTER_INACTIVITY"
+        audit_details = "Super Administrator anonymized the account; linked records and audit history were retained."
+
+    db.add(
+        AuditLog(
+            actor_id=actor.id,
+            action=audit_action,
+            entity_type="user",
+            entity_id=user.id,
+            details=audit_details,
+        )
+    )
+    db.commit()
+    db.refresh(review)
+    return review
+
+
+def list_inactivity_review_activity(
+    db: Session,
+    review_id: int,
+) -> list[AuditLog]:
+    review = db.get(UserInactivityReview, review_id)
+    if not review:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inactivity review not found")
+
+    return list(
+        db.scalars(
+            select(AuditLog)
+            .where(
+                or_(
+                    AuditLog.actor_id == review.user_id,
+                    (AuditLog.entity_type == "user") & (AuditLog.entity_id == review.user_id),
+                )
+            )
+            .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        ).all()
+    )
 
 
 def update_profile(db: Session, user: User, payload: ProfileUpdate) -> User:
@@ -145,7 +400,7 @@ def update_profile(db: Session, user: User, payload: ProfileUpdate) -> User:
     return user
 
 
-def change_password(db: Session, user: User, payload: PasswordChange) -> None:
+def change_password(db: Session, user: User, payload: PasswordChange) -> User:
     if not user.password_hash or not verify_password(payload.current_password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
     if payload.new_password != payload.confirm_password:
@@ -162,8 +417,11 @@ def change_password(db: Session, user: User, payload: PasswordChange) -> None:
             detail="Password must be 10+ characters with uppercase, lowercase, and a number",
         )
     user.password_hash = hash_password(payload.new_password)
+    user.must_change_password = False
     user.token_version += 1
     db.commit()
+    db.refresh(user)
+    return user
 
 
 async def upload_profile_photo(db: Session, user: User, file: UploadFile) -> User:

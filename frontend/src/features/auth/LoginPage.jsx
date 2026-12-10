@@ -128,7 +128,7 @@ export function LoginPage() {
   }, [])
 
   if (user) {
-    return <Navigate to={getRoleHomePath(user)} replace />
+    return <Navigate to={user.must_change_password ? '/password-change' : getRoleHomePath(user)} replace />
   }
 
   async function handleGoogleSuccess(credentialResponse) {
