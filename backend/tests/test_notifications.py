@@ -21,14 +21,20 @@ def _database():
     return engine
 
 
-def _audit(actor_id: int, action: str, entity_type: str, entity_id: int = 1):
+def _audit(
+    actor_id: int,
+    action: str,
+    entity_type: str,
+    entity_id: int = 1,
+    created_at: datetime | None = None,
+):
     return AuditLog(
         actor_id=actor_id,
         action=action,
         entity_type=entity_type,
         entity_id=entity_id,
         details=f"{action} details",
-        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        created_at=created_at or datetime(2026, 1, 1, tzinfo=UTC),
     )
 
 
@@ -164,5 +170,63 @@ def test_custodian_only_receives_relevant_activity_from_other_users():
             "schedules",
             schedule_event_id,
         )
+
+    engine.dispose()
+
+
+def test_activity_date_filters_include_start_and_end_boundaries():
+    engine = _database()
+    with Session(engine) as db:
+        admin = User(
+            email="super-admin@example.test",
+            full_name="Super Administrator",
+            role=UserRole.SUPER_ADMIN,
+        )
+        actor = User(
+            email="actor@example.test",
+            full_name="Lab Custodian",
+            role=UserRole.CUSTODIAN,
+        )
+        db.add_all([admin, actor])
+        db.flush()
+        db.add_all(
+            [
+                _audit(
+                    actor.id,
+                    "USER_CREATED",
+                    "user",
+                    created_at=datetime(2026, 1, 10, 11, 59, tzinfo=UTC),
+                ),
+                _audit(
+                    actor.id,
+                    "USER_UPDATED",
+                    "user",
+                    created_at=datetime(2026, 1, 10, 12, 0, tzinfo=UTC),
+                ),
+                _audit(
+                    actor.id,
+                    "USER_UPDATED",
+                    "user",
+                    created_at=datetime(2026, 1, 10, 14, 0, tzinfo=UTC),
+                ),
+                _audit(
+                    actor.id,
+                    "USER_DELETED",
+                    "user",
+                    created_at=datetime(2026, 1, 10, 14, 1, tzinfo=UTC),
+                ),
+            ]
+        )
+        db.commit()
+
+        results = service.list_activity(
+            db,
+            admin,
+            "accounts",
+            start_at=datetime(2026, 1, 10, 12, 0, tzinfo=UTC),
+            end_at=datetime(2026, 1, 10, 14, 0, tzinfo=UTC),
+        )
+
+        assert [item["action"] for item in results] == ["USER_UPDATED", "USER_UPDATED"]
 
     engine.dispose()

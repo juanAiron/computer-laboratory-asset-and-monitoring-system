@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -31,8 +32,15 @@ def get_activity(
     category: NotificationCategory,
     current_user: CurrentUser,
     db: DatabaseSession,
+    start_at: datetime | None = None,
+    end_at: datetime | None = None,
 ):
-    return service.list_activity(db, current_user, category)
+    if start_at and end_at and start_at > end_at:
+        raise HTTPException(
+            status_code=422,
+            detail="Start date and time must be before the end date and time.",
+        )
+    return service.list_activity(db, current_user, category, start_at, end_at)
 
 
 @router.post("/activity/{category}/read", status_code=204)

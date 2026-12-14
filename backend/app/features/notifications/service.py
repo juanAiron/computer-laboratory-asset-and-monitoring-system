@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from sqlalchemy import String, and_, case, cast, exists, func, literal, or_, select
 from sqlalchemy.orm import Session
 
@@ -171,7 +173,13 @@ def get_notification_overview(db: Session, user: User) -> dict:
     }
 
 
-def list_activity(db: Session, user: User, category: str) -> list[dict]:
+def list_activity(
+    db: Session,
+    user: User,
+    category: str,
+    start_at: datetime | None = None,
+    end_at: datetime | None = None,
+) -> list[dict]:
     if category not in CATEGORY_LABELS:
         return []
 
@@ -184,13 +192,19 @@ def list_activity(db: Session, user: User, category: str) -> list[dict]:
             )
         ).all()
     )
+    conditions = [
+        *_visible_activity_conditions(user),
+        _activity_category() == category,
+    ]
+    if start_at is not None:
+        conditions.append(AuditLog.created_at >= start_at)
+    if end_at is not None:
+        conditions.append(AuditLog.created_at <= end_at)
+
     rows = db.execute(
         select(AuditLog, User.full_name, User.role)
         .outerjoin(User, AuditLog.actor_id == User.id)
-        .where(
-            *_visible_activity_conditions(user),
-            _activity_category() == category,
-        )
+        .where(*conditions)
         .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
     ).all()
 
