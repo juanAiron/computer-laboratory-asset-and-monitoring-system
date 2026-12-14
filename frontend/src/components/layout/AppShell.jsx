@@ -33,8 +33,8 @@ export function AppShell() {
   const pageHeader = location.pathname === '/my-loans' && user?.role === ROLES.STUDENT
     ? { title: 'My Borrowed Items', subtitle: 'View your current and past borrowed items.' }
     : PAGE_HEADERS[location.pathname]
-  const isScrollablePage = ['/assets', '/users'].includes(location.pathname)
-  const isFullWidthPage = location.pathname === '/users'
+  const isScrollablePage = ['/assets', '/logs', '/loans', '/users'].includes(location.pathname)
+  const isFullWidthPage = ['/assets', '/loans', '/logs', '/sessions', '/users'].includes(location.pathname)
 
   useEffect(() => {
     const handlePointerDown = (event) => {

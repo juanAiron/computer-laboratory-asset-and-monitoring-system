@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  AlertCircle,
-  AlertTriangle,
   Bell,
   BriefcaseBusiness,
   Camera,
-  CheckCircle2,
   Info,
   LockKeyhole,
   Palette,
   Save,
   ShieldCheck,
   UserRound,
-  X,
 } from 'lucide-react'
 import api from '../../api/client'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { toast as appToast } from '../../components/ui/toast'
 import { isSupportedAssetImage, MAX_ASSET_IMAGE_BYTES } from '../assets/assetImageUpload'
 import { useAuth } from '../../hooks/useAuth'
 import { normalizeLanguage, useTranslation } from '../../utils/i18n'
@@ -43,8 +40,6 @@ export function ProfilePage() {
   const [compactView, setCompactView] = useState(() => localStorage.getItem('profile_compact_view') === 'true')
   const [emailUpdates, setEmailUpdates] = useState(() => localStorage.getItem('profile_email_updates') !== 'false')
   const [saving, setSaving] = useState(false)
-  const [toasts, setToasts] = useState([])
-  const [toastVisible, setToastVisible] = useState(false)
   const [personalTouched, setPersonalTouched] = useState(false)
   const [securityTouched, setSecurityTouched] = useState(false)
   const [pendingPhoto, setPendingPhoto] = useState(null)
@@ -86,27 +81,8 @@ export function ProfilePage() {
     root.dataset.theme = resolved
   }, [savedTheme])
 
-  useEffect(() => {
-    if (!toasts.length) return
-    setToastVisible(true)
-    const timeout = window.setTimeout(() => {
-      setToastVisible(false)
-      window.setTimeout(() => setToasts([]), 180)
-    }, 5000)
-    return () => window.clearTimeout(timeout)
-  }, [toasts])
-
   const notify = (type, title, detail) => {
-    setToastVisible(false)
-    window.setTimeout(() => {
-      setToasts([{ id: `${Date.now()}-${Math.random()}`, type, title, detail }])
-      setToastVisible(true)
-    }, 180)
-  }
-
-  const dismissToast = (id) => {
-    setToastVisible(false)
-    window.setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 180)
+    appToast[type](t(detail), t(title))
   }
 
   const inputStateClass = (state) => {
@@ -264,39 +240,6 @@ export function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <div
-        className={`fixed left-1/2 top-16 z-[80] flex w-[min(22rem,calc(100%-2rem))] -translate-x-1/2 flex-col gap-2 transition-all duration-[180ms] ${
-          toastVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-2 opacity-0'
-        }`}
-        aria-live="polite"
-      >
-        {toasts.map((toast) => {
-          const styles = {
-            success: 'border-emerald-700 bg-emerald-700 text-white',
-            error: 'border-red-700 bg-red-700 text-white',
-            warning: 'border-amber-400 bg-amber-50 text-amber-950',
-            info: 'border-sky-400 bg-sky-50 text-sky-950',
-          }[toast.type]
-          const Icon =
-            toast.type === 'success' ? CheckCircle2 :
-            toast.type === 'error' ? AlertCircle :
-            toast.type === 'warning' ? AlertTriangle :
-            Info
-          return (
-            <div key={toast.id} className={`flex items-start gap-3 rounded-lg border-l-4 px-4 py-3 shadow-lg ${styles}`}>
-              <Icon className="mt-0.5 h-5 w-5 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold">{t(toast.title)}</p>
-                <p className="mt-0.5 text-xs opacity-90">{t(toast.detail)}</p>
-              </div>
-              <button type="button" onClick={() => dismissToast(toast.id)} className="rounded p-0.5 opacity-70 hover:opacity-100" aria-label={t('Dismiss')}>
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          )
-        })}
-      </div>
-
       <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="h-fit rounded-xl border border-palm-leaf/30 bg-white p-2">
           {TABS.map(({ id, label, icon: Icon }) => (

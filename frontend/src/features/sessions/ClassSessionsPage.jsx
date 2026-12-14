@@ -14,6 +14,7 @@ import { Link } from "react-router-dom";
 import api from "../../api/client";
 import { TimePicker } from "../../components/ui/TimePicker";
 import { PopupPresence } from "../../components/ui/PopupPresence";
+import { toast } from "../../components/ui/toast";
 import { InstructorAvatar } from "../instructors/InstructorAvatar";
 import { useAuth } from "../../hooks/useAuth";
 import { useTranslation } from "../../utils/i18n";
@@ -450,6 +451,8 @@ export function ClassSessionsPage({ inModal = false } = {}) {
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [selectedFloor, setSelectedFloor] = useState(DEFAULT_FLOOR);
   const [formOpen, setFormOpen] = useState(false);
+  const scheduleFormDialogRef = useRef(null);
+  const scheduleFormReturnFocusRef = useRef(null);
   const [roomFormOpen, setRoomFormOpen] = useState(false);
   const [newRoom, setNewRoom] = useState({
     code: "",
@@ -555,10 +558,13 @@ export function ClassSessionsPage({ inModal = false } = {}) {
       setFormOpen(false);
       setEditingSchedule(null);
       setErrorMessage("");
+      toast.success(editingSchedule ? t("Schedule updated.") : t("Schedule created."));
       await queryClient.invalidateQueries({ queryKey: ["class-schedules"] });
     },
     onError: (error) => {
-      setErrorMessage(getErrorMessage(error, t("Unable to save schedule.")));
+      const message = getErrorMessage(error, t("Unable to save schedule."));
+      setErrorMessage(message);
+      toast.error(message);
     },
   });
 
@@ -568,10 +574,13 @@ export function ClassSessionsPage({ inModal = false } = {}) {
     onSuccess: async () => {
       setScheduleToDelete(null);
       setErrorMessage("");
+      toast.success(t("Schedule deleted."));
       await queryClient.invalidateQueries({ queryKey: ["class-schedules"] });
     },
     onError: (error) => {
-      setErrorMessage(getErrorMessage(error, t("Unable to delete schedule.")));
+      const message = getErrorMessage(error, t("Unable to delete schedule."));
+      setErrorMessage(message);
+      toast.error(message);
     },
   });
 
@@ -584,9 +593,12 @@ export function ClassSessionsPage({ inModal = false } = {}) {
       setRoomFormOpen(false);
       setNewRoom({ code: "", name: "", schedule_button_label: "" });
       setRoomErrorMessage("");
+      toast.success(t("Room added."));
     },
     onError: (error) => {
-      setRoomErrorMessage(getErrorMessage(error, t("Unable to add room.")));
+      const message = getErrorMessage(error, t("Unable to add room."));
+      setRoomErrorMessage(message);
+      toast.error(message);
     },
   });
 
@@ -605,9 +617,12 @@ export function ClassSessionsPage({ inModal = false } = {}) {
         queryClient.invalidateQueries({ queryKey: ["labs"] }),
         queryClient.invalidateQueries({ queryKey: ["class-schedules"] }),
       ]);
+      toast.success(t("Room deleted."));
     },
     onError: (error) => {
-      setRoomDeleteError(getErrorMessage(error, t("Unable to delete room.")));
+      const message = getErrorMessage(error, t("Unable to delete room."));
+      setRoomDeleteError(message);
+      toast.error(message);
     },
   });
 
@@ -622,11 +637,12 @@ export function ClassSessionsPage({ inModal = false } = {}) {
       setFloorCustodianManagerOpen(false);
       setFloorCustodianError("");
       await queryClient.invalidateQueries({ queryKey: ["floor-custodians"] });
+      toast.success(t("Floor custodians updated."));
     },
     onError: (error) => {
-      setFloorCustodianError(
-        getErrorMessage(error, t("Unable to save floor custodians.")),
-      );
+      const message = getErrorMessage(error, t("Unable to save floor custodians."));
+      setFloorCustodianError(message);
+      toast.error(message);
     },
   });
 
@@ -701,6 +717,59 @@ export function ClassSessionsPage({ inModal = false } = {}) {
     saveMutation.isPending,
     deleteMutation.isPending,
   ]);
+
+  useEffect(() => {
+    if (!formOpen || !canEdit) return undefined;
+
+    const previousFocus = document.activeElement;
+    scheduleFormReturnFocusRef.current = previousFocus instanceof HTMLElement
+      ? previousFocus
+      : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const dialog = scheduleFormDialogRef.current;
+    const getFocusableElements = () => [...(dialog?.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    ) || [])];
+    getFocusableElements()[0]?.focus();
+
+    const handleDialogTab = (event) => {
+      if (event.key !== "Tab" || !dialog) return;
+      const focusableElements = getFocusableElements();
+      if (!focusableElements.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const firstElement = focusableElements[0];
+      const lastElement = focusableElements[focusableElements.length - 1];
+      if (event.shiftKey && (
+        document.activeElement === firstElement ||
+        !dialog.contains(document.activeElement)
+      )) {
+        event.preventDefault();
+        lastElement.focus();
+      } else if (!event.shiftKey && (
+        document.activeElement === lastElement ||
+        !dialog.contains(document.activeElement)
+      )) {
+        event.preventDefault();
+        firstElement.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleDialogTab);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleDialogTab);
+      if (scheduleFormReturnFocusRef.current?.isConnected) {
+        scheduleFormReturnFocusRef.current.focus();
+      }
+      scheduleFormReturnFocusRef.current = null;
+    };
+  }, [canEdit, formOpen]);
 
   const openNewSchedule = () => {
     setViewingSchedule(null);
@@ -851,7 +920,7 @@ export function ClassSessionsPage({ inModal = false } = {}) {
   return (
     <div>
       <div className={`sticky top-0 z-30 -mx-4 px-4 py-2 md:-mx-8 md:px-8 ${inModal ? "bg-white" : "bg-page-background"}`}>
-        <div className="mx-auto w-full max-w-7xl px-3 py-2">
+        <div className="w-full px-3 py-2">
           {labsQuery.isError && (
             <p role="alert" className="mb-2 text-sm text-red-700">
               {t("Unable to load rooms.")}
@@ -1030,15 +1099,6 @@ export function ClassSessionsPage({ inModal = false } = {}) {
                 </button>
               )}
             </div>
-
-            {errorMessage && !formOpen && !scheduleToDelete && (
-              <p
-                role="alert"
-                className="mb-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800"
-              >
-                {t(errorMessage)}
-              </p>
-            )}
 
             {schedulesQuery.isLoading ? (
               <p className="text-sm text-hunter-green">
@@ -1241,24 +1301,19 @@ export function ClassSessionsPage({ inModal = false } = {}) {
               </p>
             )}
 
-            <PopupPresence show={formOpen && canEdit}>
-              {formOpen && canEdit && (
+            {typeof document !== "undefined" && createPortal(
+              <PopupPresence show={formOpen && canEdit}>
+                {formOpen && canEdit && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-evergreen/60 p-4"
-                onMouseDown={(event) => {
-                  if (
-                    event.target === event.currentTarget &&
-                    !saveMutation.isPending
-                  ) {
-                    closeScheduleForm();
-                  }
-                }}
+                className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-evergreen/60 p-4"
               >
                 <form
                   onSubmit={submitSchedule}
+                  ref={scheduleFormDialogRef}
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="schedule-form-title"
+                  tabIndex={-1}
                   className="my-auto max-h-[90vh] w-full max-w-[44rem] overflow-y-auto rounded-xl border border-palm-leaf/30 bg-white p-4 shadow-2xl md:p-6"
                 >
                   <div className="mb-4 flex items-center justify-between gap-2">
@@ -1514,8 +1569,10 @@ export function ClassSessionsPage({ inModal = false } = {}) {
                   </div>
                 </form>
               </div>
-              )}
-            </PopupPresence>
+                )}
+              </PopupPresence>,
+              document.body,
+            )}
           </>
         ) : (
           <p className="text-sm text-hunter-green">

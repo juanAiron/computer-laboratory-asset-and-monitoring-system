@@ -143,7 +143,7 @@ export function UserInactivityReviewPanel({
                     ? 'bg-amber-100 text-amber-900'
                     : review.status === 'anonymized'
                       ? 'bg-gray-100 text-gray-700'
-                      : 'bg-emerald-100 text-emerald-900'
+                      : 'bg-lime-cream text-evergreen'
                 }`}>
                   {review.status === 'pending'
                     ? 'Needs review'

@@ -89,6 +89,7 @@ beforeEach(() => {
       }
     }
     if (path === '/sessions/schedules') return { data: [] }
+    if (path === '/users/instructors') return { data: [] }
     if (path === '/users') return { data: custodians }
     throw new Error(`Unexpected API request: ${path}`)
   })
@@ -102,6 +103,33 @@ afterEach(() => {
 })
 
 describe('ClassSessionsPage floor custodians', () => {
+  it('keeps the schedule form modal over the page and requires an explicit close', async () => {
+    renderPage('super_admin')
+
+    const addScheduleButton = await screen.findByRole('button', {
+      name: 'Add schedule',
+    })
+    addScheduleButton.focus()
+    fireEvent.click(addScheduleButton)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Add schedule' })
+    expect(dialog.parentElement.parentElement).toBe(document.body)
+    expect(document.body.style.overflow).toBe('hidden')
+    expect(dialog.contains(document.activeElement)).toBe(true)
+
+    fireEvent.mouseDown(dialog.parentElement)
+    expect(screen.getByRole('dialog', { name: 'Add schedule' })).toBe(dialog)
+
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(dialog.contains(document.activeElement)).toBe(true)
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => {
+      expect(document.body.style.overflow).not.toBe('hidden')
+      expect(document.activeElement).toBe(addScheduleButton)
+    })
+  })
+
   it('displays assigned custodians to Administrators without management controls', async () => {
     renderPage('administrator')
 

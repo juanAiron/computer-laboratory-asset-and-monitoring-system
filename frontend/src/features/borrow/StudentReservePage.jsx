@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   CalendarDays,
-  CheckCircle2,
   Clock3,
   Plus,
   XCircle,
@@ -9,6 +8,7 @@ import {
 } from 'lucide-react'
 import api from '../../api/client'
 import { PopupPresence } from '../../components/ui/PopupPresence'
+import { toast } from '../../components/ui/toast'
 import { formatLabRoomName } from '../assets/inventoryFormatters'
 import { ClassSessionsPage } from '../sessions/ClassSessionsPage'
 import { LabReservationForm } from '../labs/LabReservationForm'
@@ -162,13 +162,11 @@ export function StudentReservePage() {
   const [reservations, setReservations] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [notice, setNotice] = useState('')
   const [reservationAccessError, setReservationAccessError] = useState('')
   const [activeModal, setActiveModal] = useState('')
   const [showApprovalWarning, setShowApprovalWarning] = useState(false)
   const [reservationToCancel, setReservationToCancel] = useState(null)
   const [isCancelling, setIsCancelling] = useState(false)
-  const [cancelError, setCancelError] = useState('')
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -197,7 +195,6 @@ export function StudentReservePage() {
   useEffect(() => {
     if (
       !activeModal &&
-      !notice &&
       !showApprovalWarning &&
       !reservationToCancel
     ) {
@@ -206,10 +203,8 @@ export function StudentReservePage() {
     const handleKeyDown = (event) => {
       if (event.key === 'Escape' && !isCancelling) {
         setActiveModal('')
-        setNotice('')
         setShowApprovalWarning(false)
         setReservationToCancel(null)
-        setCancelError('')
       }
     }
     window.addEventListener('keydown', handleKeyDown)
@@ -217,21 +212,19 @@ export function StudentReservePage() {
   }, [
     activeModal,
     isCancelling,
-    notice,
     reservationToCancel,
     showApprovalWarning,
   ])
 
   const handleCreated = async () => {
     setActiveModal('')
-    setNotice('Lab reservation submitted for review.')
+    toast.success('Lab reservation submitted for review.')
     await loadData()
   }
 
   const confirmCancelReservation = async () => {
     if (!reservationToCancel) return
     setIsCancelling(true)
-    setCancelError('')
     try {
       await api.post(
         `/labs/reservations/${reservationToCancel.id}/cancel`,
@@ -242,11 +235,10 @@ export function StudentReservePage() {
         ),
       )
       setReservationToCancel(null)
+      toast.success('Lab reservation cancelled.')
       await loadData()
     } catch (error) {
-      setCancelError(
-        getErrorMessage(error, 'Unable to cancel this reservation.'),
-      )
+      toast.error(getErrorMessage(error, 'Unable to cancel this reservation.'))
     } finally {
       setIsCancelling(false)
     }
@@ -331,7 +323,6 @@ export function StudentReservePage() {
                 key={reservation.id}
                 reservation={reservation}
                 onCancel={(item) => {
-                  setCancelError('')
                   setReservationToCancel(item)
                 }}
               />
@@ -417,7 +408,6 @@ export function StudentReservePage() {
             onMouseDown={(event) => {
               if (event.target === event.currentTarget && !isCancelling) {
                 setReservationToCancel(null)
-                setCancelError('')
               }
             }}
           >
@@ -449,7 +439,6 @@ export function StudentReservePage() {
                 onClick={() => {
                   if (!isCancelling) {
                     setReservationToCancel(null)
-                    setCancelError('')
                   }
                 }}
                 aria-label="Close cancel reservation confirmation"
@@ -459,20 +448,11 @@ export function StudentReservePage() {
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            {cancelError && (
-              <p
-                role="alert"
-                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-              >
-                {cancelError}
-              </p>
-            )}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setReservationToCancel(null)
-                  setCancelError('')
                 }}
                 disabled={isCancelling}
                 className="rounded-lg border border-palm-leaf/40 px-4 py-2 text-sm font-semibold text-evergreen transition hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hunter-green disabled:cursor-not-allowed disabled:opacity-50"
@@ -493,61 +473,6 @@ export function StudentReservePage() {
         )}
       </PopupPresence>
 
-      <PopupPresence show={Boolean(notice)}>
-        {notice && (
-          <div
-            className="fixed inset-0 z-[110] flex items-center justify-center bg-evergreen/50 p-4 md:left-[var(--app-sidebar-width)]"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) setNotice('')
-            }}
-          >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="reservation-success-title"
-            aria-describedby="reservation-success-message"
-            className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl"
-          >
-            <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2
-                  id="reservation-success-title"
-                  className="text-lg font-bold text-evergreen"
-                >
-                  Reservation submitted
-                </h2>
-                <p
-                  id="reservation-success-message"
-                  className="mt-1 text-sm text-hunter-green"
-                >
-                  {notice}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNotice('')}
-                aria-label="Close confirmation"
-                className="rounded-lg p-2 text-hunter-green transition hover:bg-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hunter-green"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setNotice('')}
-                className="rounded-lg bg-hunter-green px-4 py-2 text-sm font-semibold text-white transition hover:bg-evergreen focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hunter-green focus-visible:ring-offset-2"
-              >
-                Done
-              </button>
-            </div>
-          </section>
-          </div>
-        )}
-      </PopupPresence>
 
       <PopupPresence show={Boolean(activeModal)}>
         {activeModal && (

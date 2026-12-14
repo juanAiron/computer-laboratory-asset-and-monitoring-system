@@ -120,6 +120,39 @@ afterEach(() => {
 })
 
 describe('AppShell notification center', () => {
+  it.each(['/assets', '/loans', '/sessions'])(
+    'uses the full available content width on %s',
+    (path) => {
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route path={path} element={<div>Page content</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>,
+      )
+
+      const main = screen.getByRole('main')
+      expect(main.className).toContain('max-w-none')
+      expect(main.className).not.toContain('max-w-7xl')
+    },
+  )
+
+  it('constrains the reservation page to keep its queue scrolling within the viewport', () => {
+    render(
+      <MemoryRouter initialEntries={['/loans']}>
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/loans" element={<div>Reservation queue</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('main').className).toContain('min-h-0 overflow-hidden')
+  })
+
   it('opens the full account review panel from the notification row', async () => {
     render(
       <MemoryRouter initialEntries={['/']}>

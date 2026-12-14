@@ -15,6 +15,8 @@ import {
 } from 'lucide-react'
 import api from '../../api/client'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { ToastFeedback } from '../../components/ui/ToastFeedback'
+import { toast } from '../../components/ui/toast'
 import { PopupPresence } from '../../components/ui/PopupPresence'
 import { StatusSelect } from '../../components/ui/StatusSelect'
 import { InstructorAvatar } from '../instructors/InstructorAvatar'
@@ -43,7 +45,7 @@ const ROLE_DEPARTMENTS = {
 }
 const DEPARTMENT_OPTIONS = ['CIS', 'CIS (TRIL)', 'ISTSD']
 const USER_STATUS_DOT_CLASSES = {
-  active: 'bg-emerald-700',
+  active: 'bg-fern',
   inactive: 'bg-gray-500',
 }
 
@@ -186,6 +188,7 @@ export function UsersManagePage() {
   )
   const activeMoreFilterCount = [departmentFilter, courseYearFilter].filter(Boolean).length
   const selectedAccounts = [...selectedUsersById.values()]
+  const hasSelectedUsers = selectedAccounts.length > 0
   const selectedVisibleCount = selectableVisibleUsers.filter(
     (account) => selectedUsersById.has(account.id),
   ).length
@@ -274,6 +277,7 @@ export function UsersManagePage() {
     try {
       await api.patch(`/users/${account.id}`, { role })
       await loadUsers(search)
+      toast.success('User role updated.')
     } catch (err) {
       setError(err.response?.data?.detail || 'Unable to update role.')
     }
@@ -283,6 +287,7 @@ export function UsersManagePage() {
     try {
       await api.patch(`/users/${account.id}`, { is_active: value === 'active' })
       await loadUsers(search)
+      toast.success(`User account ${value === 'active' ? 'activated' : 'deactivated'}.`)
     } catch (err) {
       setError(err.response?.data?.detail || 'Unable to update account.')
     }
@@ -337,19 +342,19 @@ export function UsersManagePage() {
     await loadUsers(search)
     const succeededCount = results.length - failures.length
     const unchangedCount = change.accounts.length - targets.length
-    setActionNotice(
-      failures.length
-        ? `${succeededCount} of ${targets.length} eligible users updated${
+    const resultMessage = failures.length
+      ? `${succeededCount} of ${targets.length} eligible users updated${
+        unchangedCount ? `; ${unchangedCount} already had that value` : ''
+      }${change.skippedCount ? `; ${change.skippedCount} protected account(s) skipped` : ''}. Failed: ${
+        failures.map(({ account, reason }) => (
+          `${account.full_name} (${getRequestFailureMessage(reason)})`
+        )).join('; ')
+      }.`
+      : `Updated ${succeededCount} selected users${
           unchangedCount ? `; ${unchangedCount} already had that value` : ''
-        }${change.skippedCount ? `; ${change.skippedCount} protected account(s) skipped` : ''}. Failed: ${
-          failures.map(({ account, reason }) => (
-            `${account.full_name} (${getRequestFailureMessage(reason)})`
-          )).join('; ')
-        }.`
-        : `Updated ${succeededCount} selected users${
-          unchangedCount ? `; ${unchangedCount} already had that value` : ''
-        }${change.skippedCount ? `; ${change.skippedCount} protected account(s) skipped` : ''}.`,
-    )
+        }${change.skippedCount ? `; ${change.skippedCount} protected account(s) skipped` : ''}.`
+    if (failures.length) setError(resultMessage)
+    else setActionNotice(resultMessage)
     setBulkProcessing(false)
   }
 
@@ -390,6 +395,11 @@ export function UsersManagePage() {
     setConfirmBulkPasswordReset(false)
     await loadUsers(search)
     setResetPasswordResult({ accounts, failures, skippedCount })
+    if (failures.length) {
+      toast.error(`Password reset completed with ${failures.length} failure${failures.length === 1 ? '' : 's'}.`)
+    } else {
+      toast.success(`Temporary passwords generated for ${accounts.length} selected users.`)
+    }
     setBulkProcessing(false)
   }
 
@@ -417,8 +427,7 @@ export function UsersManagePage() {
     setConfirmBulkDelete(false)
     await loadUsers(search)
     const succeededCount = results.length - failures.length
-    setActionNotice(
-      `${succeededCount} of ${targets.length} eligible accounts deleted${
+    const resultMessage = `${succeededCount} of ${targets.length} eligible accounts deleted${
         skippedCount ? `; ${skippedCount} protected account(s) skipped` : ''
       }${
         failures.length
@@ -426,8 +435,9 @@ export function UsersManagePage() {
             `${account.full_name} (${getRequestFailureMessage(reason)})`
           )).join('; ')}`
           : ''
-      }.`,
-    )
+      }.`
+    if (failures.length) setError(resultMessage)
+    else setActionNotice(resultMessage)
     setBulkProcessing(false)
   }
 
@@ -438,12 +448,15 @@ export function UsersManagePage() {
       await api.post('/users', payload)
       setAddingUser(false)
       await loadUsers(search)
+      toast.success('User account created.')
     } catch (err) {
       const detail = err.response?.data?.detail
       const message = Array.isArray(detail)
         ? detail.map((issue) => issue?.msg).filter(Boolean).join('; ')
         : detail
-      setCreateUserError(message || 'Unable to create user.')
+      const errorMessage = message || 'Unable to create user.'
+      setCreateUserError(errorMessage)
+      toast.error(errorMessage)
     } finally {
       setSavingUser(false)
     }
@@ -459,6 +472,7 @@ export function UsersManagePage() {
         temporaryPassword: data.temporary_password,
       })
       setConfirmPasswordResetAccount(null)
+      toast.success(`Temporary password generated for ${account.full_name}.`)
     } catch (err) {
       setError(err.response?.data?.detail || 'Unable to reset password.')
       setConfirmPasswordResetAccount(null)
@@ -480,6 +494,7 @@ export function UsersManagePage() {
       })
       setUsers((current) => current.filter((listedAccount) => listedAccount.id !== account.id))
       await loadUsers(search)
+      toast.success(`${account.full_name} deleted.`)
     } catch (err) {
       setError(err.response?.data?.detail || 'Unable to delete account.')
       setConfirmDeleteAccount(null)
@@ -493,16 +508,10 @@ export function UsersManagePage() {
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
-      {error && (
-        <div role="alert" className="shrink-0 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          {t(error)}
-        </div>
-      )}
-      {actionNotice && (
-        <div role="status" className="shrink-0 rounded-lg border border-palm-leaf/30 bg-lime-cream/60 p-3 text-sm text-evergreen">
-          {t(actionNotice)}
-        </div>
-      )}
+      <ToastFeedback
+        error={error ? t(error) : ''}
+        success={actionNotice ? t(actionNotice) : ''}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-palm-leaf/30 bg-white shadow-sm">
         <div className="shrink-0 border-b border-palm-leaf/20 p-4">
@@ -812,7 +821,28 @@ export function UsersManagePage() {
                   ) : visibleUsers.length === 0 ? (
                     <tr className="user-filter-row-enter"><td colSpan="8" className="px-4 py-8 text-center text-hunter-green">{t('No users match these filters.')}</td></tr>
                   ) : visibleUsers.map((account) => (
-                    <tr key={account.id} className="user-filter-row-enter border-t border-palm-leaf/20">
+                    <tr
+                      key={account.id}
+                      tabIndex={0}
+                      aria-label={`${t('View profile for')} ${account.full_name}`}
+                      onClick={(event) => {
+                        const clickedControl = event.target instanceof Element
+                          && event.target.closest(
+                            'button, input, select, textarea, a, [role="combobox"], [role="option"], [role="listbox"], [role="menuitem"], [contenteditable="true"]',
+                          )
+                        if (!clickedControl) setSelectedProfile(account)
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          event.target === event.currentTarget &&
+                          (event.key === 'Enter' || event.key === ' ')
+                        ) {
+                          event.preventDefault()
+                          setSelectedProfile(account)
+                        }
+                      }}
+                      className="user-filter-row-enter cursor-pointer border-t border-palm-leaf/20 transition-colors hover:bg-gray-100 focus-visible:bg-gray-100"
+                    >
                       <td className="px-4 py-3">
                         <div className="flex min-w-0 items-center gap-2">
                           <input
@@ -829,7 +859,7 @@ export function UsersManagePage() {
                             type="button"
                             aria-label={`${t('View profile for')} ${account.full_name}`}
                             onClick={() => setSelectedProfile(account)}
-                            className="flex min-w-0 items-center gap-2 text-left hover:text-hunter-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
+                            className="flex min-w-0 cursor-pointer items-center gap-2 text-left hover:text-hunter-green focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
                           >
                             <InstructorAvatar
                               name={account.full_name}
@@ -918,7 +948,11 @@ export function UsersManagePage() {
                             <button
                               type="button"
                               onClick={() => setConfirmPasswordResetAccount(account)}
-                              disabled={account.id === user.id || resettingUserId === account.id}
+                              disabled={
+                                hasSelectedUsers
+                                || account.id === user.id
+                                || resettingUserId === account.id
+                              }
                               title={account.id === user.id ? t('Cannot reset your own password here.') : undefined}
                               className="inline-flex items-center gap-1 rounded-lg border border-palm-leaf/50 px-1.5 py-1 text-[11px] font-semibold hover:bg-evergreen/5 disabled:opacity-50"
                             >
@@ -932,7 +966,7 @@ export function UsersManagePage() {
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteAccount(account)}
-                                disabled={deletingUserId === account.id}
+                                disabled={hasSelectedUsers || deletingUserId === account.id}
                                 className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-1.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                               >
                                 <Trash2 className="h-3 w-3" aria-hidden="true" />

@@ -32,6 +32,24 @@ describe("TimePicker", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("includes the exact maximum time when it falls outside the step interval", () => {
+    render(
+      <TimePicker
+        id="end-time"
+        label="End time"
+        value="23:55"
+        onChange={vi.fn()}
+        minTime="00:00"
+        maxTime="23:59"
+        stepMinutes={5}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "End time: 11:55 PM" }));
+
+    expect(screen.getByRole("option", { name: "11:59 PM" })).toBeTruthy();
+  });
+
   it("participates in required time validation", () => {
     const { container } = render(
       <TimePicker

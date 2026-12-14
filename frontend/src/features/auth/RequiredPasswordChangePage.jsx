@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
+import { toast } from '../../components/ui/toast'
 import { useTranslation } from '../../utils/i18n'
 import { getRoleHomePath } from '../../utils/roles'
 
@@ -39,9 +40,12 @@ export function RequiredPasswordChangePage() {
         new_password: newPassword,
         confirm_password: confirmPassword,
       })
+      toast.success('Password changed successfully.')
       navigate(getRoleHomePath(user), { replace: true })
     } catch (requestError) {
-      setError(requestError.response?.data?.detail || 'Unable to change password.')
+      const message = requestError.response?.data?.detail || 'Unable to change password.'
+      setError(message)
+      toast.error(message)
     } finally {
       setSaving(false)
     }

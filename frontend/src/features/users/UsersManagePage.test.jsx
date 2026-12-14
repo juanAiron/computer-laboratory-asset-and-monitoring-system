@@ -176,6 +176,7 @@ describe('UsersManagePage', () => {
     expect(within(row).getByRole('combobox', { name: 'Role for Staff User' }).disabled).toBe(true)
     expect(within(row).getByRole('button', { name: 'Status for Staff User' }).disabled).toBe(false)
     fireEvent.click(within(row).getByRole('checkbox', { name: 'Select user Staff User' }))
+    expect(screen.queryByRole('dialog', { name: 'Staff User' })).toBeNull()
 
     const toolbar = screen.getByRole('toolbar', { name: 'Bulk user actions' })
     expect(within(toolbar).getByRole('combobox', {
@@ -271,7 +272,11 @@ describe('UsersManagePage', () => {
     })
 
     render(<UsersManagePage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'View profile for Staff User' }))
+    const profileButton = await screen.findByRole('button', {
+      name: 'View profile for Staff User',
+    })
+    expect(profileButton.closest('tr').className).toContain('hover:bg-gray-100')
+    fireEvent.click(profileButton)
 
     const profile = await screen.findByRole('dialog', { name: 'Staff User' })
     expect(within(profile).getByText('staff@example.invalid')).toBeTruthy()
@@ -281,6 +286,25 @@ describe('UsersManagePage', () => {
     expect(within(profile).getByText('Room 12')).toBeTruthy()
     fireEvent.click(within(profile).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog', { name: 'Staff User' })).toBeNull()
+  })
+
+  it('opens the user profile when a non-control area of their row is clicked', async () => {
+    api.get.mockResolvedValue({
+      data: [{
+        id: 2,
+        email: 'staff@example.invalid',
+        full_name: 'Staff User',
+        department: 'CIS',
+        role: 'custodian',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+    const row = (await screen.findByText('Staff User')).closest('tr')
+    fireEvent.click(within(row).getAllByText('staff@example.invalid')[0])
+
+    expect(await screen.findByRole('dialog', { name: 'Staff User' })).toBeTruthy()
   })
 
   it('shows course and year for student profiles', async () => {
@@ -320,7 +344,9 @@ describe('UsersManagePage', () => {
     expect(await screen.findByText('Staff User')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Deactivate' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Activate' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Status for Staff User' }))
+    const statusButton = screen.getByRole('button', { name: 'Status for Staff User' })
+    expect(statusButton.querySelector('.bg-fern')).toBeTruthy()
+    fireEvent.click(statusButton)
     fireEvent.click(screen.getByRole('option', { name: 'Inactive' }))
 
     const confirmation = await screen.findByRole('dialog', { name: 'Confirm user change' })
@@ -403,6 +429,49 @@ describe('UsersManagePage', () => {
       expect(api.patch).toHaveBeenCalledWith('/users/2', { is_active: false })
       expect(api.patch).toHaveBeenCalledWith('/users/3', { is_active: false })
     })
+  })
+
+  it('disables inline reset and delete actions whenever users are selected', async () => {
+    api.get.mockResolvedValue({
+      data: [
+        {
+          id: 2,
+          email: 'staff@example.invalid',
+          full_name: 'Staff User',
+          role: 'custodian',
+          is_active: true,
+          has_local_password: true,
+        },
+        {
+          id: 3,
+          email: 'student@example.invalid',
+          full_name: 'Student User',
+          role: 'student',
+          is_active: true,
+          has_local_password: true,
+        },
+      ],
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select user Staff User' }))
+    let toolbar = screen.getByRole('toolbar', { name: 'Bulk user actions' })
+    expect(within(toolbar).getByRole('button', { name: 'Reset passwords (1)' }).disabled).toBe(false)
+    expect(within(toolbar).getByRole('button', { name: 'Delete selected (1)' }).disabled).toBe(false)
+    const staffRow = (await screen.findByText('Staff User')).closest('tr')
+    expect(within(staffRow).getByRole('button', { name: 'Reset password' }).disabled).toBe(true)
+    expect(within(staffRow).getByRole('button', { name: 'Delete' }).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select user Student User' }))
+
+    toolbar = screen.getByRole('toolbar', { name: 'Bulk user actions' })
+    expect(within(toolbar).getByRole('button', { name: 'Reset passwords (2)' }).disabled).toBe(false)
+    expect(within(toolbar).getByRole('button', { name: 'Delete selected (2)' }).disabled).toBe(false)
+    for (const name of ['Staff User', 'Student User']) {
+      const row = (await screen.findByText(name)).closest('tr')
+      expect(within(row).getByRole('button', { name: 'Reset password' }).disabled).toBe(true)
+      expect(within(row).getByRole('button', { name: 'Delete' }).disabled).toBe(true)
+    }
   })
 
   it('applies a bulk role change to every selected user after confirmation', async () => {
@@ -725,7 +794,10 @@ describe('UsersManagePage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add Users' }))
 
-    expect(screen.getByRole('dialog', { name: 'Add user' })).toBeTruthy()
+    const dialog = screen.getByRole('dialog', { name: 'Add user' })
+    const role = within(dialog).getByRole('combobox', { name: 'User role' })
+    const fullName = within(dialog).getByLabelText('Full name')
+    expect(role.compareDocumentPosition(fullName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('requires course and year for students, but not other roles', async () => {

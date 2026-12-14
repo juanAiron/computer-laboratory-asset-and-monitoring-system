@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { GoogleLogin } from '@react-oauth/google'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
+import { toast } from '../../components/ui/toast'
 import { useTranslation } from '../../utils/i18n'
 import { getRoleHomePath } from '../../utils/roles'
 
@@ -136,9 +137,12 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       const authenticatedUser = await loginWithGoogle(credentialResponse.credential)
+      toast.success('Signed in successfully.')
       navigate(getRoleHomePath(authenticatedUser), { replace: true })
     } catch (err) {
-      setError(err.response?.data?.detail || 'Google sign-in failed.')
+      const message = err.response?.data?.detail || 'Google sign-in failed.'
+      setError(message)
+      toast.error(message)
     } finally {
       setSubmitting(false)
     }
@@ -154,9 +158,11 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       const message = await forgotPassword(email)
-      setError(message)
+      toast.success(message)
     } catch (err) {
-      setError(err.response?.data?.detail || 'Unable to process password reset request.')
+      const message = err.response?.data?.detail || 'Unable to process password reset request.'
+      setError(message)
+      toast.error(message)
     } finally {
       setSubmitting(false)
     }
@@ -183,9 +189,11 @@ export function LoginPage() {
       setResetToken('')
       setMode('login')
       window.history.replaceState({}, '', '/login')
-      setError('Password reset successfully. You can now log in.')
+      toast.success('Password reset successfully. You can now log in.')
     } catch (err) {
-      setError(err.response?.data?.detail || 'Reset link is invalid or has expired.')
+      const message = err.response?.data?.detail || 'Reset link is invalid or has expired.'
+      setError(message)
+      toast.error(message)
     } finally {
       setSubmitting(false)
     }
@@ -236,9 +244,11 @@ export function LoginPage() {
         }
         authenticatedUser = await loginLocal(email, password)
       }
+      toast.success(mode === 'signup' ? 'Account created successfully.' : 'Signed in successfully.')
       navigate(getRoleHomePath(authenticatedUser), { replace: true })
     } catch (err) {
       const message = err.response?.data?.detail || 'Invalid credentials.'
+      toast.error(message)
       setError('')
       if (mode === 'login') {
         const lowerMessage = message.toLowerCase()
@@ -642,7 +652,11 @@ export function LoginPage() {
           <div className="mt-4 flex justify-center">
             <GoogleLogin
               onSuccess={handleGoogleSuccess}
-              onError={() => setError('Google Sign-In popup failed or was closed.')}
+              onError={() => {
+                const message = 'Google Sign-In popup failed or was closed.'
+                setError(message)
+                toast.error(message)
+              }}
               hd="slu.edu.ph"
               theme="outline"
               size="large"

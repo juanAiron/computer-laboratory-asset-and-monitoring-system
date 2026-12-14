@@ -57,6 +57,7 @@
   input[type="checkbox"],
   input[type="radio"],
   input[type="date"],
+  input[type="month"],
   input[type="datetime-local"] {
     accent-color: var(--color-fern);
   }
@@ -582,6 +583,10 @@ button[aria-expanded]:active:not(:disabled) {
 
 :root[data-theme="dark"] .bg-cornsilk\/50,
 :root[data-theme="dark"] .bg-cornsilk\/60 {
+  background-color: #24362b;
+}
+
+:root[data-theme="dark"] .logs-table-header {
   background-color: #24362b;
 }
 

@@ -19,7 +19,14 @@ import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
 import { hasAdminAccess, ROLES } from '../../utils/roles'
 
-const HIDDEN_SIDEBAR_ROUTES = new Set(['/check-in', '/labs', '/scan', '/consumables'])
+const HIDDEN_SIDEBAR_ROUTES = new Set([
+  '/check-in',
+  '/labs',
+  '/scan',
+  '/consumables',
+  '/repairs',
+  '/reports',
+])
 
 export const NAV_ITEMS = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, roles: Object.values(ROLES) },
@@ -34,7 +41,7 @@ export const NAV_ITEMS = [
   { to: '/consumables', label: 'Consumables', icon: Package, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
   { to: '/repairs', label: 'Repair Tickets', icon: Wrench, roles: Object.values(ROLES) },
   { to: '/reports', label: 'Reports & QR', icon: FileSpreadsheet, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
-  { to: '/users', label: 'Users & Roster', icon: Users, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD] },
+  { to: '/users', label: 'Users', icon: Users, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD] },
 ]
 
 export const STUDENT_NAV_ITEMS = [

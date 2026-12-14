@@ -37,4 +37,21 @@ describe('Sidebar', () => {
       expect(screen.queryByRole('link', { name: 'My Borrowed Items' })).toBeNull()
     },
   )
+
+  it('hides repair tickets and reports from the sidebar', () => {
+    useAuth.mockReturnValue({
+      user: { role: 'tril_admin' },
+    })
+
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/users')
+    expect(screen.queryByRole('link', { name: 'Users & Roster' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Repair Tickets' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Reports & QR' })).toBeNull()
+  })
 })

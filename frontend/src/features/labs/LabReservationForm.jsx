@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus, X } from 'lucide-react'
 import api from '../../api/client'
+import { toast } from '../../components/ui/toast'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
 import { PopupPresence } from '../../components/ui/PopupPresence'
@@ -207,9 +208,9 @@ export function LabReservationForm({
       setForm(getInitialForm(user, isStudent))
       await onCreated()
     } catch (submitError) {
-      setError(
-        getErrorMessage(submitError, 'Unable to submit the lab reservation.'),
-      )
+      const message = getErrorMessage(submitError, 'Unable to submit the lab reservation.')
+      setError(message)
+      toast.error(message)
     } finally {
       setSubmitting(false)
     }

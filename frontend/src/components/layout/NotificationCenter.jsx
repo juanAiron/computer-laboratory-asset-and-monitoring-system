@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import api from '../../api/client'
+import { toast } from '../ui/toast'
 import { hasAdminAccess, ROLE_LABELS } from '../../utils/roles'
 import { UserInactivityReviewPanel } from '../../features/users/UserInactivityReviewPanel'
 
@@ -207,9 +208,12 @@ export function NotificationCenter({ user }) {
     setReviewError('')
     try {
       await api.post(`/users/inactivity-reviews/${review.id}/resolve`, { decision })
+      toast.success('Inactive account review completed.')
       window.dispatchEvent(new Event('user-inactivity-reviews-updated'))
     } catch (error) {
-      setReviewError(error.response?.data?.detail || 'Unable to update this inactivity review.')
+      const message = error.response?.data?.detail || 'Unable to update this inactivity review.'
+      setReviewError(message)
+      toast.error(message)
       return false
     }
 
@@ -237,7 +241,9 @@ export function NotificationCenter({ user }) {
       )))
       await loadOverview()
     } catch (error) {
-      setDetailError(error.response?.data?.detail || 'Unable to mark this activity as read.')
+      const message = error.response?.data?.detail || 'Unable to mark this activity as read.'
+      setDetailError(message)
+      toast.error(message)
     }
   }, [loadOverview])
 

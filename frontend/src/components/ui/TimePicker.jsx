@@ -27,6 +27,7 @@ export function TimePicker({
   required = false,
   requiredMessage = "Choose a time before continuing.",
   disabled = false,
+  wrapperClassName = "mt-1",
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [validationMessage, setValidationMessage] = useState("");
@@ -51,6 +52,13 @@ export function TimePicker({
       };
     },
   );
+  const maxTimeValue = `${String(Math.floor(maxMinutes / 60)).padStart(2, "0")}:${String(maxMinutes % 60).padStart(2, "0")}`;
+  if (
+    maxMinutes >= minMinutes &&
+    options[options.length - 1]?.value !== maxTimeValue
+  ) {
+    options.push({ value: maxTimeValue, label: formatTime(maxMinutes) });
+  }
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -152,7 +160,7 @@ export function TimePicker({
   return (
     <div
       ref={containerRef}
-      className="relative mt-1"
+      className={`relative ${wrapperClassName}`}
       onKeyDown={handleKeyDown}
     >
       <input
@@ -181,7 +189,7 @@ export function TimePicker({
         aria-invalid={Boolean(validationMessage) || undefined}
         disabled={disabled}
         onClick={() => setIsOpen((open) => !open)}
-        className="theme-dropdown-trigger w-full"
+        className="theme-dropdown-trigger w-full whitespace-nowrap"
       >
         {formattedValue}
         <Clock3 className="h-4 w-4 text-hunter-green" aria-hidden="true" />

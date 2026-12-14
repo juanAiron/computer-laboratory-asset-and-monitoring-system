@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ClipboardCheck, X } from 'lucide-react'
+import { ClipboardCheck } from 'lucide-react'
 import api from '../../api/client'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { ToastFeedback } from '../../components/ui/ToastFeedback'
 
 function getErrorMessage(error, fallback) {
   return error.response?.data?.detail || fallback
@@ -126,18 +127,7 @@ export function InventoryAuditTab() {
 
   return (
     <section className="space-y-4">
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <X className="mt-0.5 h-4 w-4 shrink-0" />
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div role="status" className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          <Check className="mt-0.5 h-4 w-4 shrink-0" />
-          {notice}
-        </div>
-      )}
+      <ToastFeedback error={error} success={notice} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <div className="rounded-xl border border-palm-leaf/30 bg-white p-4 shadow-sm">

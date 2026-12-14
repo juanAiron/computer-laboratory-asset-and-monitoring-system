@@ -1,13 +1,32 @@
-import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  CheckCircle2,
+  CircleX,
+  ChevronDown,
+  GraduationCap,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  UserRound,
+  X,
+} from 'lucide-react'
 import api from '../../api/client'
+import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { PopupPresence } from '../../components/ui/PopupPresence'
+import { ToastFeedback } from '../../components/ui/ToastFeedback'
 import { useAuth } from '../../hooks/useAuth'
 import { ROLES } from '../../utils/roles'
+import { ConfirmationModal } from '../assets/ConfirmationModal'
 
 const TABS = [
   { id: 'labs', label: 'Lab reservations' },
   { id: 'items', label: 'Equipment requests' },
   { id: 'loans', label: 'Active checkouts' },
+]
+
+const REQUESTER_ROLE_FILTERS = [
+  { role: ROLES.STUDENT, label: 'Student', icon: GraduationCap },
+  { role: ROLES.INSTRUCTOR, label: 'Instructor', icon: UserRound },
 ]
 
 function getErrorMessage(error, fallback) {
@@ -85,7 +104,19 @@ export function BorrowManagePage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [pendingLabDecision, setPendingLabDecision] = useState(null)
   const [processingId, setProcessingId] = useState(null)
+  const [expandedReservationId, setExpandedReservationId] = useState(null)
+  const [hoveredReservationId, setHoveredReservationId] = useState(null)
+  const [search, setSearch] = useState('')
+  const [requesterRoleFilter, setRequesterRoleFilter] = useState('')
+  const [labFilter, setLabFilter] = useState('')
+  const [activityFilter, setActivityFilter] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('')
+  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  const [selectedReservationIds, setSelectedReservationIds] = useState(() => new Set())
+  const moreFiltersRef = useRef(null)
+  const selectVisibleCheckboxRef = useRef(null)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -97,10 +128,15 @@ export function BorrowManagePage() {
         api.get('/borrow', { params: { active_only: true } }),
       ])
       setLabRequests(labsResult.data)
+      setSelectedReservationIds((current) => new Set(
+        [...current].filter((id) => labsResult.data.some((reservation) => reservation.id === id)),
+      ))
       setBorrowRequests(requestsResult.data)
       setActiveLoans(loansResult.data)
+      return true
     } catch (loadError) {
       setError(getErrorMessage(loadError, 'Unable to load reservation requests.'))
+      return false
     } finally {
       setLoading(false)
     }
@@ -109,6 +145,129 @@ export function BorrowManagePage() {
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  useEffect(() => {
+    if (!showMoreFilters) return undefined
+    const handlePointerDown = (event) => {
+      const filterPopup = event.target.closest?.(
+        '[role="listbox"][aria-label^="Filter reservations by"]',
+      )
+      if (!moreFiltersRef.current?.contains(event.target) && !filterPopup) {
+        setShowMoreFilters(false)
+      }
+    }
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setShowMoreFilters(false)
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [showMoreFilters])
+
+  const filteredLabRequests = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return labRequests.filter((reservation) => {
+      const matchesRole = !requesterRoleFilter
+        || reservation.requester_role === requesterRoleFilter
+      const matchesLab = !labFilter || String(reservation.lab_room_id) === labFilter
+      const matchesActivity = !activityFilter || reservation.activity_type === activityFilter
+      const matchesDepartment = !departmentFilter || reservation.department === departmentFilter
+      const searchableValues = [
+        reservation.lab_code,
+        reservation.lab_name,
+        reservation.course_name,
+        reservation.activity_type,
+        reservation.purpose,
+        reservation.requester_name,
+        reservation.requester_role,
+        reservation.department,
+        reservation.endorser_name,
+        reservation.equipment_brought,
+        reservation.remarks,
+        ...((reservation.participants || []).flatMap((participant) => [
+          participant.id_number,
+          participant.name,
+        ])),
+      ]
+      const matchesSearch = !query || searchableValues.some(
+        (value) => value?.toLowerCase().includes(query),
+      )
+      return matchesRole && matchesLab && matchesActivity && matchesDepartment && matchesSearch
+    })
+  }, [activityFilter, departmentFilter, labFilter, labRequests, requesterRoleFilter, search])
+
+  const labOptions = useMemo(() => [...new Map(labRequests.map((reservation) => [
+    String(reservation.lab_room_id),
+    {
+      value: String(reservation.lab_room_id),
+      label: `${reservation.lab_code} · ${reservation.lab_name}`,
+    },
+  ])).values()], [labRequests])
+  const activityOptions = useMemo(
+    () => [...new Set(labRequests.map((reservation) => reservation.activity_type).filter(Boolean))].sort(),
+    [labRequests],
+  )
+  const departmentOptions = useMemo(
+    () => [...new Set(labRequests.map((reservation) => reservation.department).filter(Boolean))].sort(),
+    [labRequests],
+  )
+
+  const selectedVisibleCount = filteredLabRequests.filter(
+    (reservation) => selectedReservationIds.has(reservation.id),
+  ).length
+  const allVisibleReservationsSelected = filteredLabRequests.length > 0
+    && selectedVisibleCount === filteredLabRequests.length
+  const hiddenSelectionCount = selectedReservationIds.size - selectedVisibleCount
+  const activeMoreFilterCount = [labFilter, activityFilter, departmentFilter].filter(Boolean).length
+  const hasActiveFilters = Boolean(
+    search.trim() || requesterRoleFilter || labFilter || activityFilter || departmentFilter,
+  )
+
+  useEffect(() => {
+    if (selectVisibleCheckboxRef.current) {
+      selectVisibleCheckboxRef.current.indeterminate = (
+        selectedVisibleCount > 0 && !allVisibleReservationsSelected
+      )
+    }
+  }, [selectedVisibleCount, allVisibleReservationsSelected])
+
+  function toggleReservationSelection(id) {
+    setSelectedReservationIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function toggleVisibleReservationSelection() {
+    setSelectedReservationIds((current) => {
+      const next = new Set(current)
+      if (allVisibleReservationsSelected) {
+        filteredLabRequests.forEach((reservation) => next.delete(reservation.id))
+      } else {
+        filteredLabRequests.forEach((reservation) => next.add(reservation.id))
+      }
+      return next
+    })
+  }
+
+  function toggleReservationDetails(reservationId) {
+    setExpandedReservationId((current) => (
+      current === reservationId ? null : reservationId
+    ))
+  }
+
+  function clearReservationFilters() {
+    setSearch('')
+    setRequesterRoleFilter('')
+    setLabFilter('')
+    setActivityFilter('')
+    setDepartmentFilter('')
+  }
 
   const reviewLab = async (reservation, decision) => {
     setProcessingId(`lab-${reservation.id}`)
@@ -123,6 +282,50 @@ export function BorrowManagePage() {
     } finally {
       setProcessingId(null)
     }
+  }
+
+  const reviewSelectedLabs = async (decision) => {
+    const selectedReservations = labRequests.filter(
+      (reservation) => selectedReservationIds.has(reservation.id),
+    )
+    if (!selectedReservations.length) return
+
+    setProcessingId('lab-bulk')
+    setError('')
+    setNotice('')
+    const failures = []
+    let successCount = 0
+
+    for (const reservation of selectedReservations) {
+      try {
+        await api.post(`/labs/reservations/${reservation.id}/review`, { decision })
+        successCount += 1
+      } catch (reviewError) {
+        failures.push({
+          id: reservation.id,
+          message: getErrorMessage(reviewError, 'Unable to review this lab reservation.'),
+        })
+      }
+    }
+
+    const refreshed = await loadData()
+    const action = decision === 'approve' ? 'approved' : 'denied'
+    if (successCount > 0) {
+      setNotice(`${successCount} selected lab reservation${successCount === 1 ? '' : 's'} ${action}.`)
+    }
+    if (failures.length > 0) {
+      const refreshMessage = refreshed ? '' : ' The queue could not be refreshed; use Refresh queue to reload it.'
+      setError(
+        `Unable to ${decision} ${failures.length} of ${selectedReservations.length} selected lab reservations. `
+        + `Reservation ${failures[0].id}: ${failures[0].message}${refreshMessage}`,
+      )
+    } else if (!refreshed) {
+      setNotice((current) => [
+        current,
+        'The queue could not be refreshed; use Refresh queue to reload it.',
+      ].filter(Boolean).join(' '))
+    }
+    setProcessingId(null)
   }
 
   const reviewBorrow = async (request, decision) => {
@@ -165,27 +368,11 @@ export function BorrowManagePage() {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto pb-5">
-      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+    <section className="flex h-full min-h-0 flex-col gap-5 overflow-hidden pb-2">
+      <ToastFeedback error={error} success={notice} />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          { label: 'Lab requests to review', value: labRequests.length },
-          { label: 'Equipment requests', value: borrowRequests.length },
-          { label: 'Items currently checked out', value: activeLoans.length },
-        ].map(({ label, value }) => (
-          <article key={label} className="rounded-xl border border-palm-leaf/20 bg-white px-4 py-3.5 shadow-sm">
-            <div>
-              <p className="text-xl font-bold leading-tight text-evergreen">{value}</p>
-              <p className="mt-0.5 text-xs text-hunter-green">{label}</p>
-            </div>
-          </article>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-palm-leaf/20">
-        <div className="flex flex-wrap gap-1">
+      <div className="grid shrink-0 grid-cols-1 items-center gap-2 border-b border-palm-leaf/20 md:grid-cols-[1fr_auto_1fr]">
+        <div className="flex flex-wrap justify-center gap-1 md:col-start-2 md:row-start-1">
           {TABS.map((tab) => (
             <button
               key={tab.id}
@@ -199,12 +386,14 @@ export function BorrowManagePage() {
             >
               {tab.label}
               {tabCounts[tab.id] > 0 && (
-                <span className="ml-2 rounded-full bg-lime-cream px-1.5 py-0.5 text-[10px] text-evergreen">{tabCounts[tab.id]}</span>
+                <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-evergreen px-1.5 text-[10px] font-bold leading-none text-white shadow-sm">
+                  {tabCounts[tab.id]}
+                </span>
               )}
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center justify-end gap-3 md:col-start-3 md:row-start-1">
           {!canReview && activeTab !== 'loans' && (
             <span className="text-xs text-hunter-green">View-only access</span>
           )}
@@ -221,93 +410,511 @@ export function BorrowManagePage() {
       </div>
 
       {loading ? (
-        <div className="flex min-h-48 items-center justify-center text-sm text-hunter-green">Loading requests…</div>
+        <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-hunter-green">Loading requests…</div>
       ) : activeTab === 'labs' ? (
         labRequests.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">
-            {labRequests.map((reservation) => (
-              <QueueCard
-                key={reservation.id}
-                eyebrow={`${reservation.lab_code} · ${reservation.lab_name}`}
-                title={reservation.course_name}
-                detail={`${reservation.activity_type} · ${reservation.purpose}`}
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-palm-leaf/30 bg-white shadow-sm">
+            <div className="shrink-0 border-b border-palm-leaf/20 p-4">
+              <div className="flex flex-wrap items-center gap-3">
+              <label className="relative block min-w-[220px] flex-1">
+                <span className="sr-only">Search lab reservations</span>
+                <Search
+                  aria-hidden="true"
+                  className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-hunter-green"
+                />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search reservations..."
+                  aria-label="Search lab reservations"
+                  className="w-full rounded-lg border border-palm-leaf/40 bg-white py-2 pl-9 pr-3 text-sm text-evergreen outline-none focus:border-palm-leaf focus:ring-2 focus:ring-palm-leaf/20"
+                />
+              </label>
+              <div
+                role="group"
+                aria-label="Filter reservations by requester role"
+                className="flex shrink-0 items-center gap-1.5"
               >
-                <div className="mt-4 grid gap-2 rounded-lg bg-cornsilk/70 p-3 text-xs text-hunter-green sm:grid-cols-2">
-                  <p>
-                    {reservation.requester_name}
-                    <span className="ml-1 capitalize">({reservation.requester_role})</span>
-                  </p>
-                  <p>{reservation.attendee_count} attendees</p>
-                  <p>Department: {reservation.department}</p>
-                  <p>Endorser: {reservation.endorser_name}</p>
-                  <p>Utilization: {formatDateTime(reservation.start_at)}</p>
-                  <p>Until: {formatDateTime(reservation.end_at)}</p>
-                  <p className="sm:col-span-2">
-                    Equipment or gadgets: {reservation.equipment_brought || 'None'}
-                  </p>
-                  {reservation.remarks && (
-                    <p className="sm:col-span-2">
-                      Requester remarks: {reservation.remarks}
-                    </p>
+                <span className="mr-1 text-xs font-semibold text-hunter-green">Roles</span>
+                {REQUESTER_ROLE_FILTERS.map(({ role, label, icon: Icon }) => (
+                  <button
+                    key={role}
+                    type="button"
+                    title={label}
+                    aria-label={`Filter reservations by ${label}`}
+                    aria-pressed={requesterRoleFilter === role}
+                    onClick={() => setRequesterRoleFilter(
+                      (current) => current === role ? '' : role,
+                    )}
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green ${
+                      requesterRoleFilter === role
+                        ? 'border-gray-400 bg-gray-200 text-gray-700'
+                        : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-50'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                ))}
+                {requesterRoleFilter && (
+                  <button
+                    type="button"
+                    title="Clear requester role filter"
+                    aria-label="Clear requester role filter"
+                    onClick={() => setRequesterRoleFilter('')}
+                    className="ml-1 flex h-8 w-8 items-center justify-center rounded-full border border-gray-300 text-gray-600 hover:bg-gray-100"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              <div ref={moreFiltersRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  aria-expanded={showMoreFilters}
+                  aria-controls="reservation-more-filters"
+                  onClick={() => setShowMoreFilters((open) => !open)}
+                  className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-normal text-evergreen hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
+                >
+                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                  More filters
+                  {activeMoreFilterCount > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-hunter-green px-1 text-[10px] font-semibold text-white">
+                      {activeMoreFilterCount}
+                    </span>
                   )}
-                  {reservation.participants?.length > 0 && (
-                    <div className="sm:col-span-2">
-                      <p className="mb-1 font-semibold text-evergreen">Participants</p>
-                      <ul className="grid gap-1 sm:grid-cols-2">
-                        {reservation.participants.map((participant) => (
-                          <li key={`${participant.id_number}-${participant.name}`}>
-                            {participant.id_number} · {participant.name}
-                          </li>
-                        ))}
-                      </ul>
+                </button>
+                <PopupPresence show={showMoreFilters} duration={160}>
+                  {showMoreFilters && (
+                    <div
+                      id="reservation-more-filters"
+                      role="region"
+                      aria-label="Additional reservation filters"
+                      className="absolute right-0 top-full z-30 mt-2 w-[min(34rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-4 shadow-xl"
+                    >
+                      <div className="mb-3 flex items-center justify-between gap-3">
+                        <h3 className="text-sm font-bold text-evergreen">More filters</h3>
+                        <button
+                          type="button"
+                          onClick={clearReservationFilters}
+                          disabled={!hasActiveFilters}
+                          className="rounded px-2 py-1 text-xs font-semibold text-hunter-green hover:bg-lime-cream disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Clear filters
+                        </button>
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block text-xs font-semibold text-evergreen">
+                          Lab
+                          <DropdownSelect
+                            value={labFilter}
+                            onValueChange={setLabFilter}
+                            aria-label="Filter reservations by lab"
+                            className="mt-1"
+                          >
+                            <option value="">All labs</option>
+                            {labOptions.map(({ value, label }) => (
+                              <option key={value} value={value}>{label}</option>
+                            ))}
+                          </DropdownSelect>
+                        </label>
+                        <label className="block text-xs font-semibold text-evergreen">
+                          Activity type
+                          <DropdownSelect
+                            value={activityFilter}
+                            onValueChange={setActivityFilter}
+                            aria-label="Filter reservations by activity type"
+                            className="mt-1"
+                          >
+                            <option value="">All activity types</option>
+                            {activityOptions.map((activity) => (
+                              <option key={activity} value={activity}>{activity}</option>
+                            ))}
+                          </DropdownSelect>
+                        </label>
+                        <label className="block text-xs font-semibold text-evergreen">
+                          Department
+                          <DropdownSelect
+                            value={departmentFilter}
+                            onValueChange={setDepartmentFilter}
+                            aria-label="Filter reservations by department"
+                            className="mt-1"
+                          >
+                            <option value="">All departments</option>
+                            {departmentOptions.map((department) => (
+                              <option key={department} value={department}>{department}</option>
+                            ))}
+                          </DropdownSelect>
+                        </label>
+                      </div>
                     </div>
                   )}
+                </PopupPresence>
+              </div>
+              <div
+                role="status"
+                aria-label={`${filteredLabRequests.length} lab reservations`}
+                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/25 bg-white px-3 shadow-sm"
+              >
+                <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-evergreen px-2 text-sm font-bold leading-none text-white shadow-sm">
+                  {filteredLabRequests.length}
+                </span>
+                <span className="whitespace-nowrap text-xs text-hunter-green">Reservations</span>
+              </div>
+              </div>
+              {selectedReservationIds.size > 0 && (
+                <div
+                  role="toolbar"
+                  aria-label="Selected reservations"
+                  className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-lime-cream/50 p-2"
+                >
+                  <span className="pl-1 text-sm font-semibold text-evergreen">
+                    {selectedReservationIds.size} selected
+                    {hiddenSelectionCount > 0 ? ` (${hiddenSelectionCount} hidden by filters)` : ''}
+                  </span>
+                  {canReview && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={processingId !== null}
+                        onClick={() => setPendingLabDecision('deny')}
+                        aria-label={`Deny ${selectedReservationIds.size} selected reservations`}
+                        className="rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        {processingId === 'lab-bulk' ? 'Denying...' : `Deny (${selectedReservationIds.size})`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={processingId !== null}
+                        onClick={() => setPendingLabDecision('approve')}
+                        aria-label={`Approve ${selectedReservationIds.size} selected reservations`}
+                        className="rounded-lg bg-hunter-green px-3 py-2 text-sm font-semibold text-white hover:bg-evergreen disabled:opacity-50"
+                      >
+                        {processingId === 'lab-bulk' ? 'Approving...' : `Approve (${selectedReservationIds.size})`}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={processingId !== null}
+                    onClick={() => setSelectedReservationIds(new Set())}
+                    className="ml-auto rounded-lg px-3 py-2 text-sm font-semibold text-hunter-green hover:bg-white disabled:opacity-50"
+                  >
+                    Clear selection
+                  </button>
                 </div>
-                {canReview && (
-                  <ReviewActions
-                    busy={processingId === `lab-${reservation.id}`}
-                    onApprove={() => reviewLab(reservation, 'approve')}
-                    onDeny={() => reviewLab(reservation, 'deny')}
-                  />
-                )}
-              </QueueCard>
-            ))}
+              )}
+            </div>
+            <div
+              role="region"
+              aria-label="Lab reservation requests table"
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-palm-leaf"
+            >
+              <div className="flex h-full min-w-[1088px] flex-col">
+                <table className="w-full shrink-0 table-fixed text-left text-sm">
+                  <colgroup>
+                    <col className="w-12" />
+                    <col className="w-36" />
+                    <col className="w-52" />
+                    <col className="w-48" />
+                    <col className="w-56" />
+                    <col className="w-36" />
+                    <col className="w-12" />
+                  </colgroup>
+                  <thead className="border-b border-palm-leaf/20 bg-gray-100 text-evergreen shadow-sm">
+                  <tr>
+                    <th scope="col" className="px-3 py-3">
+                      <input
+                        ref={selectVisibleCheckboxRef}
+                        type="checkbox"
+                        checked={allVisibleReservationsSelected}
+                        disabled={filteredLabRequests.length === 0 || processingId !== null}
+                        aria-label="Select all visible lab reservations"
+                        onChange={toggleVisibleReservationSelection}
+                        className="h-4 w-4 accent-hunter-green"
+                      />
+                    </th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Lab</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Course / activity</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Requested by</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Schedule</th>
+                    <th scope="col" className="px-4 py-3 text-center font-semibold">Actions</th>
+                    <th scope="col" aria-label="Toggle reservation details" className="px-2 py-3">
+                      <span className="sr-only">Toggle reservation details</span>
+                    </th>
+                  </tr>
+                  </thead>
+                </table>
+                <div
+                  role="region"
+                  aria-label="Scrollable lab reservation rows"
+                  className="min-h-0 flex-1 overflow-y-auto"
+                >
+                  <table className="w-full table-fixed text-left text-sm">
+                    <colgroup>
+                      <col className="w-12" />
+                      <col className="w-36" />
+                      <col className="w-52" />
+                      <col className="w-48" />
+                      <col className="w-56" />
+                      <col className="w-36" />
+                      <col className="w-12" />
+                    </colgroup>
+                    <tbody
+                      className="text-evergreen"
+                      onMouseLeave={() => setHoveredReservationId(null)}
+                    >
+                  {filteredLabRequests.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-hunter-green">
+                        No lab reservations match these filters.
+                      </td>
+                    </tr>
+                  ) : filteredLabRequests.map((reservation) => {
+                    const isExpanded = expandedReservationId === reservation.id
+                    const isCardHovered = hoveredReservationId === reservation.id
+                    const isBusy = processingId === `lab-${reservation.id}`
+                    const detailsId = `lab-reservation-details-${reservation.id}`
+                    return (
+                      <Fragment key={reservation.id}>
+                        <tr
+                          tabIndex={0}
+                          aria-label={`${isExpanded ? 'Hide' : 'Show'} details for reservation ${reservation.lab_code}, ${reservation.course_name}`}
+                          aria-expanded={isExpanded}
+                          aria-controls={detailsId}
+                          onClick={(event) => {
+                            const clickedControl = event.target instanceof Element
+                              && event.target.closest(
+                                'button, input, select, textarea, a, [role="combobox"], [role="option"], [role="listbox"], [role="menuitem"], [contenteditable="true"]',
+                              )
+                            if (!clickedControl) toggleReservationDetails(reservation.id)
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              event.target === event.currentTarget &&
+                              (event.key === 'Enter' || event.key === ' ')
+                            ) {
+                              event.preventDefault()
+                              toggleReservationDetails(reservation.id)
+                            }
+                          }}
+                          onMouseEnter={() => setHoveredReservationId(reservation.id)}
+                          className={`align-middle cursor-pointer transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 ${
+                            isExpanded && isCardHovered ? 'bg-gray-100' : ''
+                          } ${
+                            isExpanded ? '' : 'border-b border-palm-leaf/15'
+                          }`}
+                        >
+                          <td className="px-3 py-3">
+                            <input
+                              type="checkbox"
+                              checked={selectedReservationIds.has(reservation.id)}
+                              disabled={processingId !== null}
+                              aria-label={`Select reservation ${reservation.id} for ${reservation.requester_name}`}
+                              onChange={() => toggleReservationSelection(reservation.id)}
+                              className="h-4 w-4 accent-hunter-green"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold">{reservation.lab_code}</p>
+                            <p className="mt-0.5 text-xs text-hunter-green">{reservation.lab_name}</p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-semibold">{reservation.course_name}</p>
+                            <p className="mt-0.5 line-clamp-2 text-xs text-hunter-green">
+                              {reservation.activity_type} · {reservation.purpose}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-medium">{reservation.requester_name}</p>
+                            <p className="mt-0.5 text-xs capitalize text-hunter-green">{reservation.requester_role}</p>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-hunter-green">
+                            <p>From: {formatDateTime(reservation.start_at)}</p>
+                            <p className="mt-1">Until: {formatDateTime(reservation.end_at)}</p>
+                          </td>
+                          <td className="px-2 py-3">
+                            {canReview ? (
+                              <div className="flex items-center justify-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => reviewLab(reservation, 'deny')}
+                                  aria-label={`Deny reservation ${reservation.id}`}
+                                  className="min-w-16 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  Deny
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => reviewLab(reservation, 'approve')}
+                                  aria-label={`Approve reservation ${reservation.id}`}
+                                  className="min-w-16 rounded-lg bg-hunter-green px-3 py-2 text-xs font-semibold text-white transition hover:bg-evergreen disabled:opacity-50"
+                                >
+                                  Approve
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs text-hunter-green">View only</span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2 py-3 text-center">
+                            {!isExpanded && (
+                              <button
+                                type="button"
+                                aria-expanded={false}
+                                aria-controls={detailsId}
+                                aria-label={`Expand details for reservation ${reservation.id}`}
+                                onClick={() => toggleReservationDetails(reservation.id)}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-hunter-green transition hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
+                              >
+                                <ChevronDown className="h-4 w-4 transition-transform" aria-hidden="true" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                        <tr
+                          id={detailsId}
+                          aria-hidden={!isExpanded}
+                          onMouseEnter={() => setHoveredReservationId(reservation.id)}
+                          className={`${isExpanded ? 'border-b border-palm-leaf/15' : 'border-0'} ${
+                            isExpanded && isCardHovered ? 'bg-gray-100' : ''
+                          }`}
+                        >
+                          <td colSpan={7} className="p-0">
+                            <div
+                              role="region"
+                              aria-label={`Details for reservation ${reservation.id}`}
+                              className={`grid overflow-hidden transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                                isExpanded
+                                  ? 'grid-rows-[1fr] opacity-100'
+                                  : 'grid-rows-[0fr] opacity-0'
+                              }`}
+                            >
+                              <div className="min-h-0 overflow-hidden">
+                                <dl className="grid grid-cols-[3fr_9fr_13fr_12fr_14fr_9fr_3fr] gap-y-3 py-3 text-xs">
+                                  <div className="col-start-2 row-start-1 min-w-0 px-4">
+                                    <dt className="font-semibold text-evergreen">Attendees</dt>
+                                    <dd className="mt-1 break-words text-hunter-green">{reservation.attendee_count}</dd>
+                                  </div>
+                                  <div className="col-start-3 row-start-1 min-w-0 px-4">
+                                    <dt className="font-semibold text-evergreen">Department</dt>
+                                    <dd className="mt-1 break-words text-hunter-green">{reservation.department}</dd>
+                                  </div>
+                                  <div className="col-start-4 row-start-1 min-w-0 px-4">
+                                    <dt className="font-semibold text-evergreen">Endorser</dt>
+                                    <dd className="mt-1 break-words text-hunter-green">{reservation.endorser_name}</dd>
+                                  </div>
+                                  <div className="col-start-5 row-start-1 min-w-0 px-4">
+                                    <dt className="font-semibold text-evergreen">Equipment or gadgets</dt>
+                                    <dd className="mt-1 break-words text-hunter-green">
+                                      {reservation.equipment_brought || 'None'}
+                                    </dd>
+                                  </div>
+                                  <div className="col-start-2 col-span-5 row-start-2 min-w-0 px-4">
+                                    <dt className="mb-2 flex items-center gap-2 font-semibold text-evergreen">
+                                      <span>Participants</span>
+                                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-palm-leaf/15 px-1.5 text-[10px] font-bold text-evergreen">
+                                        {reservation.participants?.length ?? 0}
+                                      </span>
+                                    </dt>
+                                    {reservation.participants?.length > 0 && (
+                                      <dd className="mt-1">
+                                        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+                                          {reservation.participants.map((participant) => (
+                                            <li
+                                              key={`${participant.id_number}-${participant.name}`}
+                                              className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-palm-leaf/20 bg-white px-3 py-2 shadow-sm"
+                                            >
+                                              <span className="break-all text-[10px] font-semibold tracking-wide text-evergreen">
+                                                {participant.id_number}
+                                              </span>
+                                              <span className="break-words text-hunter-green">
+                                                {participant.name}
+                                              </span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      </dd>
+                                    )}
+                                  </div>
+                                  {reservation.remarks && (
+                                    <div className="col-start-2 col-span-4 row-start-3 min-w-0 px-4">
+                                      <dt className="font-semibold text-evergreen">Requester remarks</dt>
+                                      <dd className="mt-1 break-words text-hunter-green">{reservation.remarks}</dd>
+                                    </div>
+                                  )}
+                                </dl>
+                                <div className="flex justify-end px-4 pb-3">
+                                  <button
+                                    type="button"
+                                    aria-expanded
+                                    aria-controls={detailsId}
+                                    aria-label={`Collapse details for reservation ${reservation.id}`}
+                                    onClick={() => toggleReservationDetails(reservation.id)}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-full text-hunter-green transition hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
+                                  >
+                                    <ChevronDown className="h-4 w-4 rotate-180 transition-transform" aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      </Fragment>
+                    )
+                  })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           </div>
         ) : (
-          <EmptyQueue title="No lab requests waiting" detail="New student and instructor lab reservations will appear here for review." />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <EmptyQueue title="No lab requests waiting" detail="New student and instructor lab reservations will appear here for review." />
+          </div>
         )
       ) : activeTab === 'items' ? (
         borrowRequests.length ? (
-          <div className="grid gap-3 lg:grid-cols-2">
-            {borrowRequests.map((request) => (
-              <QueueCard
-                key={request.id}
-                eyebrow={request.asset_tag || 'Equipment request'}
-                title={request.asset_name}
-                detail={request.reason}
-              >
-                <div className="mt-4 grid gap-2 rounded-lg bg-cornsilk/70 p-3 text-xs text-hunter-green sm:grid-cols-2">
-                  <p>{request.requester_name}</p>
-                  <p>Return by {formatDateTime(request.requested_due_at)}</p>
-                  {request.reservation_id && (
-                    <p className="sm:col-span-2">Linked lab reservation #{request.reservation_id}</p>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="grid gap-3 lg:grid-cols-2">
+              {borrowRequests.map((request) => (
+                <QueueCard
+                  key={request.id}
+                  eyebrow={request.asset_tag || 'Equipment request'}
+                  title={request.asset_name}
+                  detail={request.reason}
+                >
+                  <div className="mt-4 grid gap-2 rounded-lg bg-cornsilk/70 p-3 text-xs text-hunter-green sm:grid-cols-2">
+                    <p>{request.requester_name}</p>
+                    <p>Return by {formatDateTime(request.requested_due_at)}</p>
+                    {request.reservation_id && (
+                      <p className="sm:col-span-2">Linked lab reservation #{request.reservation_id}</p>
+                    )}
+                  </div>
+                  {canReview && (
+                    <ReviewActions
+                      busy={processingId === `item-${request.id}`}
+                      onApprove={() => reviewBorrow(request, 'approve')}
+                      onDeny={() => reviewBorrow(request, 'deny')}
+                    />
                   )}
-                </div>
-                {canReview && (
-                  <ReviewActions
-                    busy={processingId === `item-${request.id}`}
-                    onApprove={() => reviewBorrow(request, 'approve')}
-                    onDeny={() => reviewBorrow(request, 'deny')}
-                  />
-                )}
-              </QueueCard>
-            ))}
+                </QueueCard>
+              ))}
+            </div>
           </div>
         ) : (
-          <EmptyQueue title="No equipment requests waiting" detail="Instructor requests for available inventory will show here." />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <EmptyQueue title="No equipment requests waiting" detail="Instructor requests for available inventory will show here." />
+          </div>
         )
       ) : activeLoans.length ? (
-        <div className="overflow-hidden rounded-2xl border border-palm-leaf/20 bg-white shadow-sm">
+        <div className="min-h-0 flex-1 overflow-auto rounded-2xl border border-palm-leaf/20 bg-white shadow-sm">
           <div className="hidden grid-cols-[1.4fr_1fr_1fr_1fr_auto] gap-3 border-b border-palm-leaf/15 bg-cornsilk/60 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-hunter-green md:grid">
             <span>Item</span><span>Borrower</span><span>Checked out</span><span>Due back</span><span>Action</span>
           </div>
@@ -338,7 +945,25 @@ export function BorrowManagePage() {
           </div>
         </div>
       ) : (
-        <EmptyQueue title="No active checkouts" detail="Equipment issued to instructors will be listed here until it is returned." />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <EmptyQueue title="No active checkouts" detail="Equipment issued to instructors will be listed here until it is returned." />
+        </div>
+      )}
+      {pendingLabDecision && (
+        <ConfirmationModal
+          title={`${pendingLabDecision === 'approve' ? 'Approve' : 'Deny'} selected reservations?`}
+          itemName={`${selectedReservationIds.size} lab reservation${selectedReservationIds.size === 1 ? '' : 's'} will be ${pendingLabDecision === 'approve' ? 'approved' : 'denied'}.`}
+          description="Are you sure you want to continue?"
+          confirmLabel={`${pendingLabDecision === 'approve' ? 'Approve' : 'Deny'} selected`}
+          confirmIcon={pendingLabDecision === 'approve' ? CheckCircle2 : CircleX}
+          tone={pendingLabDecision === 'approve' ? 'success' : 'danger'}
+          onCancel={() => setPendingLabDecision(null)}
+          onConfirm={() => {
+            const decision = pendingLabDecision
+            setPendingLabDecision(null)
+            reviewSelectedLabs(decision)
+          }}
+        />
       )}
     </section>
   )

@@ -15,6 +15,8 @@ import api from '../../api/client'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
 import { PopupPresence } from '../../components/ui/PopupPresence'
+import { ToastFeedback } from '../../components/ui/ToastFeedback'
+import { toast } from '../../components/ui/toast'
 import { TimePicker } from '../../components/ui/TimePicker'
 import { LabReservationForm } from '../labs/LabReservationForm'
 import { useAuth } from '../../hooks/useAuth'
@@ -149,7 +151,9 @@ function BorrowItemForm({ reservations, onClose, onCreated, popupPresence = fals
       })
       await onCreated()
     } catch (submitError) {
-      setError(getErrorMessage(submitError, 'Unable to submit the item request.'))
+      const message = getErrorMessage(submitError, 'Unable to submit the item request.')
+      setError(message)
+      toast.error(message)
     } finally {
       setSubmitting(false)
     }
@@ -163,8 +167,8 @@ function BorrowItemForm({ reservations, onClose, onCreated, popupPresence = fals
       popupPresence={popupPresence}
     >
       <form onSubmit={submit} className="space-y-4 px-6 py-5">
+        <ToastFeedback error={error} />
         {assetsError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{assetsError}</p>}
-        {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <label className="block text-xs font-semibold text-evergreen">
           Available equipment
           <DropdownSelect
@@ -545,8 +549,7 @@ export function MyBorrowsPage() {
         </div>
       )}
 
-      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+      <ToastFeedback error={error} success={notice} />
 
       {isInstructor && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-palm-leaf/20">

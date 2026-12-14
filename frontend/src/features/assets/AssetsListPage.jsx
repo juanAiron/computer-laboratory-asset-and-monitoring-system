@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   Cable,
-  CheckCircle2,
   Cpu,
   Headphones,
   ImagePlus,
@@ -22,6 +21,7 @@ import api from '../../api/client'
 import { DatePicker } from '../../components/ui/DatePicker'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
 import { PopupPresence } from '../../components/ui/PopupPresence'
+import { ToastFeedback } from '../../components/ui/ToastFeedback'
 import { MAC_ADDRESS_PATTERN } from '../../utils/validation'
 import { useAuth } from '../../hooks/useAuth'
 import { hasAdminAccess, ROLES } from '../../utils/roles'
@@ -905,34 +905,7 @@ export function AssetsListPage() {
         </div>
       </div>
 
-      {error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <X className="mt-0.5 h-4 w-4 shrink-0" />
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div
-          className="fixed left-1/2 top-16 z-[80] w-[min(22rem,calc(100%-2rem))] -translate-x-1/2"
-          aria-live="polite"
-        >
-          <div role="status" className="flex items-start gap-3 rounded-lg border-l-4 border-emerald-700 bg-emerald-700 px-4 py-3 text-white shadow-lg">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold">Success</p>
-              <p className="mt-0.5 text-xs opacity-90">{notice}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setNotice('')}
-              className="rounded p-0.5 opacity-70 hover:opacity-100"
-              aria-label="Dismiss"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
+      <ToastFeedback error={error} success={notice} />
 
       {assetTypeTab === 'hardware' && (
         <InventorySummaryCards

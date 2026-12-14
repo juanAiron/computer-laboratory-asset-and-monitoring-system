@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useState } from 'react'
 import api, { setAccessToken } from '../api/client'
+import { toast } from '../components/ui/toast'
 
 export const AuthContext = createContext(null)
 
@@ -100,6 +101,9 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     try {
       await api.post('/auth/logout')
+      toast.success('Signed out successfully.')
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Unable to sign out.')
     } finally {
       setAccessToken(null)
       setUser(null)

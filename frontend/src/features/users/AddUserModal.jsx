@@ -82,6 +82,20 @@ export function AddUserModal({ error, saving, onClose, onSubmit, popupPresence =
             </p>
           )}
           <label className={labelClass}>
+            Role
+            <DropdownSelect
+              value={form.role}
+              onValueChange={(role) => setForm((current) => ({ ...current, role }))}
+              aria-label="User role"
+              menuMinWidth={220}
+              className={inputClass}
+            >
+              {Object.entries(ROLE_LABELS).map(([role, label]) => (
+                <option key={role} value={role}>{label}</option>
+              ))}
+            </DropdownSelect>
+          </label>
+          <label className={labelClass}>
             Full name
             <input
               name="full_name"
@@ -130,20 +144,6 @@ export function AddUserModal({ error, saving, onClose, onSubmit, popupPresence =
               />
             </label>
           </div>
-          <label className={labelClass}>
-            Role
-            <DropdownSelect
-              value={form.role}
-              onValueChange={(role) => setForm((current) => ({ ...current, role }))}
-              aria-label="User role"
-              menuMinWidth={220}
-              className={inputClass}
-            >
-              {Object.entries(ROLE_LABELS).map(([role, label]) => (
-                <option key={role} value={role}>{label}</option>
-              ))}
-            </DropdownSelect>
-          </label>
           {requiresPassword && (
             <label className={labelClass}>
               Temporary password
