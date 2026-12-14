@@ -79,8 +79,9 @@ describe('BorrowManagePage', () => {
       name: 'Lab reservation requests table',
     })
     const reservationCount = screen.getByRole('status', { name: '1 lab reservations' })
-    expect(reservationCount.firstElementChild.className).toContain('bg-evergreen')
-    expect(reservationCount.firstElementChild.className).toContain('text-white')
+    expect(reservationCount.firstElementChild.className).toContain('text-evergreen')
+    expect(reservationCount.firstElementChild.className).not.toContain('bg-evergreen')
+    expect(reservationCount.firstElementChild.className).not.toContain('rounded-full')
     expect(within(tableRegion).getByRole('region', {
       name: 'Scrollable lab reservation rows',
     })).toBeTruthy()

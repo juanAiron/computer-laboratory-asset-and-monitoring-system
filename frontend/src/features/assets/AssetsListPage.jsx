@@ -5,7 +5,6 @@ import {
   Cpu,
   Headphones,
   ImagePlus,
-  Import,
   Keyboard,
   Laptop,
   Monitor,
@@ -15,6 +14,7 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react'
 import api from '../../api/client'
@@ -36,6 +36,7 @@ import {
   uploadAssetImage,
 } from './assetImageUpload'
 import { InventorySummaryCards } from './InventorySummaryCards'
+import { createInventoryCsv } from './inventoryExport'
 import {
   formatAcquisitionCost,
   formatLabDeploymentName,
@@ -648,6 +649,25 @@ export function AssetsListPage() {
     }
   }
 
+  const exportInventory = () => {
+    try {
+      const blob = new Blob([createInventoryCsv(assets, categoryNames, labRooms)], {
+        type: 'text/csv;charset=utf-8',
+      })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'TRIL_PORTAL_INVENTORY.csv'
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      setNotice(`Exported ${assets.length} hardware asset${assets.length === 1 ? '' : 's'}.`)
+    } catch (exportError) {
+      setError(getErrorMessage(exportError, 'Unable to export the hardware inventory.'))
+    }
+  }
+
   const selectAssetImage = async (asset, event) => {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -860,7 +880,7 @@ export function AssetsListPage() {
   }
 
   const inputClass =
-    'rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-normal text-evergreen'
+    'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-evergreen'
   const activeMoreFilterCount = [
     conditionFilter,
     acquisitionDateFrom || acquisitionDateTo,
@@ -905,7 +925,8 @@ export function AssetsListPage() {
         </div>
       </div>
 
-      <ToastFeedback error={error} success={notice} />
+      <div key={assetTypeTab} className="tab-panel-enter flex min-h-0 flex-1 flex-col gap-5">
+        <ToastFeedback error={error} success={notice} />
 
       {assetTypeTab === 'hardware' && (
         <InventorySummaryCards
@@ -913,6 +934,7 @@ export function AssetsListPage() {
           cards={hardwareSummaryCards}
           loading={loading}
           error={Boolean(error)}
+          onExport={exportInventory}
         />
       )}
 
@@ -1135,9 +1157,9 @@ export function AssetsListPage() {
                       setAssetCsvImportMessage('')
                       setAssetCsvImportOpen(true)
                     }}
-                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-hunter-green text-hunter-green hover:bg-lime-cream disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-hunter-green text-hunter-green hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <Import className="h-5 w-5" aria-hidden="true" />
+                    <Upload className="h-5 w-5" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -1201,7 +1223,7 @@ export function AssetsListPage() {
                           role="img"
                           aria-label={status}
                           title={status}
-                          className={`h-3 w-3 shrink-0 self-center rounded-full ${status === 'available' ? 'bg-emerald-700' : status === 'deployed' ? 'bg-orange-500' : 'bg-red-600'}`}
+                          className={`h-3 w-3 shrink-0 self-center rounded-full ${status === 'available' ? 'bg-fern' : status === 'deployed' ? 'bg-orange-500' : 'bg-red-600'}`}
                         />
                       </div>
                     </button>
@@ -1569,6 +1591,7 @@ export function AssetsListPage() {
           <InventoryAuditTab />
         </div>
       )}
+      </div>
 
       <PopupPresence show={Boolean(viewingAssetImage)}>
         {viewingAssetImage && (

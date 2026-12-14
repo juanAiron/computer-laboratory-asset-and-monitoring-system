@@ -409,6 +409,7 @@ export function BorrowManagePage() {
         </div>
       </div>
 
+      <div key={activeTab} className="tab-panel-enter flex min-h-0 flex-1 flex-col">
       {loading ? (
         <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-hunter-green">Loading requests…</div>
       ) : activeTab === 'labs' ? (
@@ -474,7 +475,7 @@ export function BorrowManagePage() {
                   aria-expanded={showMoreFilters}
                   aria-controls="reservation-more-filters"
                   onClick={() => setShowMoreFilters((open) => !open)}
-                  className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-normal text-evergreen hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
+                  className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-evergreen hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
                 >
                   <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                   More filters
@@ -554,9 +555,9 @@ export function BorrowManagePage() {
               <div
                 role="status"
                 aria-label={`${filteredLabRequests.length} lab reservations`}
-                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/25 bg-white px-3 shadow-sm"
+                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/20 bg-white px-3 shadow-sm"
               >
-                <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-evergreen px-2 text-sm font-bold leading-none text-white shadow-sm">
+                <span className="text-lg font-bold leading-tight text-evergreen">
                   {filteredLabRequests.length}
                 </span>
                 <span className="whitespace-nowrap text-xs text-hunter-green">Reservations</span>
@@ -949,6 +950,7 @@ export function BorrowManagePage() {
           <EmptyQueue title="No active checkouts" detail="Equipment issued to instructors will be listed here until it is returned." />
         </div>
       )}
+      </div>
       {pendingLabDecision && (
         <ConfirmationModal
           title={`${pendingLabDecision === 'approve' ? 'Approve' : 'Deny'} selected reservations?`}

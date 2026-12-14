@@ -310,6 +310,14 @@ export function LogsPage() {
             />
           </label>
           <div
+            role="status"
+            aria-label={`${displayedLogCount} Total logs`}
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/20 bg-white px-3 shadow-sm"
+          >
+            <span className="text-lg font-bold leading-tight text-evergreen">{displayedLogCount}</span>
+            <span className="whitespace-nowrap text-xs text-hunter-green">Total logs</span>
+          </div>
+          <div
             role="group"
             aria-label="Filter logs by role"
             className="flex shrink-0 items-center gap-1.5"
@@ -350,7 +358,7 @@ export function LogsPage() {
               aria-expanded={showMoreFilters}
               aria-controls="logs-more-filters"
               onClick={() => setShowMoreFilters((open) => !open)}
-              className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-palm-leaf/30 bg-white px-3 py-2 text-sm text-evergreen hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
+              className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-evergreen hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green"
             >
               <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
               More filters
@@ -478,14 +486,6 @@ export function LogsPage() {
             </PopupPresence>
           </div>
           <div className="flex items-center gap-2 sm:ml-auto">
-            <div
-              role="status"
-              aria-label={`${displayedLogCount} Total logs`}
-              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/20 bg-white px-3 shadow-sm"
-            >
-              <span className="text-lg font-bold leading-tight text-evergreen">{displayedLogCount}</span>
-              <span className="whitespace-nowrap text-xs text-hunter-green">Total logs</span>
-            </div>
             <button
               type="button"
               onClick={() => {
@@ -494,7 +494,7 @@ export function LogsPage() {
               }}
               disabled={loading || Boolean(error) || filteredLogs.length === 0}
               aria-label="Archive logs"
-              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/30 bg-white px-3 text-sm font-medium text-hunter-green transition-colors hover:bg-cornsilk/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-palm-leaf/30 bg-white px-3 text-sm font-medium text-hunter-green transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-hunter-green disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Archive className="h-4 w-4" aria-hidden="true" />
               Archive
@@ -518,12 +518,12 @@ export function LogsPage() {
                 <col className="w-[24%]" />
                 <col />
               </colgroup>
-              <thead className="logs-table-header sticky top-0 z-10 bg-gray-100 text-xs uppercase tracking-wide text-hunter-green">
+              <thead className="logs-table-header sticky top-0 z-10 border-b border-palm-leaf/20 bg-gray-100 text-evergreen shadow-sm">
                 <tr>
-                  <th scope="col" className="px-4 py-3 font-semibold">Date &amp; time</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Activity</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Performed by</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Details</th>
+                  <th scope="col" className="px-4 py-3">Date &amp; time</th>
+                  <th scope="col" className="px-4 py-3">Activity</th>
+                  <th scope="col" className="px-4 py-3">Performed by</th>
+                  <th scope="col" className="px-4 py-3">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-palm-leaf/15 text-evergreen">

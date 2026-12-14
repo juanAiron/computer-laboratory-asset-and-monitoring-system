@@ -504,7 +504,7 @@ export function UsersManagePage() {
   }
 
   const inputClass =
-    'rounded-lg border border-palm-leaf/40 bg-white px-3 py-2 text-sm font-normal text-evergreen'
+    'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-evergreen'
 
   return (
     <section className="flex h-full min-h-0 flex-col gap-4 overflow-hidden">
