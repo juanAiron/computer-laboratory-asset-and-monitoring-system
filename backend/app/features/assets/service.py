@@ -130,6 +130,20 @@ def acquire_asset_edit_lock(db: Session, asset_id: int, actor: User) -> dict:
         .with_for_update()
     )
     if lock and _is_asset_edit_lock_active(lock, now):
+        if lock.user_id == actor.id:
+            token = secrets.token_urlsafe(32)
+            expires_at = now + ASSET_EDIT_LOCK_TTL
+            lock.token = token
+            lock.expires_at = expires_at
+            db.commit()
+            return {
+                "acquired": True,
+                "locked": True,
+                "locked_by_user_id": actor.id,
+                "locked_by_name": actor.full_name,
+                "lock_token": token,
+                "expires_at": expires_at,
+            }
         return {"acquired": False, **_asset_edit_lock_owner(db, lock)}
 
     token = secrets.token_urlsafe(32)

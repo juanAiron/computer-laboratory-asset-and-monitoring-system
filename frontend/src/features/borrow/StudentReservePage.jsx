@@ -477,7 +477,7 @@ export function StudentReservePage() {
       <PopupPresence show={Boolean(activeModal)}>
         {activeModal && (
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/50 p-3 md:left-[var(--app-sidebar-width)] md:p-6"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-evergreen/50 p-3 md:left-[var(--app-sidebar-width)] md:p-3"
             onMouseDown={(event) => {
               if (event.target === event.currentTarget) setActiveModal('')
             }}
@@ -486,7 +486,9 @@ export function StudentReservePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="student-reservation-modal-title"
-            className="flex max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl"
+            className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl ${
+              activeModal === 'schedules' ? 'max-w-[1600px]' : 'max-w-7xl'
+            }`}
           >
             <header className="flex shrink-0 items-center justify-between gap-4 border-b border-gray-200 bg-white px-5 py-4">
               <div>

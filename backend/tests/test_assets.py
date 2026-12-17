@@ -203,6 +203,14 @@ def test_asset_edit_lock_blocks_other_editors_and_guards_writes(inventory_api):
     assert lock["acquired"] is True
     assert lock["lock_token"]
 
+    reacquired = client.post(f"/api/v1/assets/{asset.id}/edit-lock")
+    assert reacquired.status_code == 200
+    reacquired_lock = reacquired.json()
+    assert reacquired_lock["acquired"] is True
+    assert reacquired_lock["lock_token"]
+    assert reacquired_lock["lock_token"] != lock["lock_token"]
+    lock = reacquired_lock
+
     active_user["user"] = users[UserRole.CUSTODIAN]
     busy = client.post(f"/api/v1/assets/{asset.id}/edit-lock")
     assert busy.status_code == 200

@@ -120,6 +120,75 @@ def test_instructor_can_request_and_track_lab_reservation():
         assert approved.status_code == 200
         assert approved.json()["status"] == "approved"
         assert approved.json()["review_note"] == "Approved for the class."
+
+        history = client.get("/api/v1/labs/reservations/history")
+        assert history.status_code == 200
+        assert [event["action"] for event in history.json()] == [
+            "LAB_RESERVATION_APPROVED",
+            "LAB_RESERVATION_REQUESTED",
+        ]
+        assert history.json()[0]["actor_name"] == users[UserRole.TRIL_ADMIN].full_name
+        assert history.json()[0]["entity_id"] == reservation["id"]
+    finally:
+        client.close()
+        db.close()
+        Base.metadata.drop_all(engine)
+        engine.dispose()
+
+
+def test_lab_reservation_duration_must_be_between_one_and_two_and_a_half_hours():
+    engine, db, client, _, _, lab, _ = _fixture()
+    try:
+        too_short = _reservation_payload(lab.id)
+        too_short["end_at"] = (
+            datetime.fromisoformat(too_short["start_at"]) + timedelta(minutes=59)
+        ).isoformat()
+        assert client.post(
+            "/api/v1/labs/reservations",
+            json=too_short,
+        ).status_code == 422
+
+        too_long = _reservation_payload(lab.id)
+        too_long["end_at"] = (
+            datetime.fromisoformat(too_long["start_at"]) + timedelta(minutes=151)
+        ).isoformat()
+        assert client.post(
+            "/api/v1/labs/reservations",
+            json=too_long,
+        ).status_code == 422
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_equipment_borrow_history_lists_request_and_review_activity():
+    engine, db, client, active_user, users, _, asset = _fixture()
+    try:
+        requested = client.post(
+            "/api/v1/borrow/requests",
+            json={
+                "asset_id": asset.id,
+                "requested_due_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+                "reason": "Need this item for class.",
+            },
+        )
+        assert requested.status_code == 201
+
+        active_user["user"] = users[UserRole.TRIL_ADMIN]
+        reviewed = client.post(
+            f"/api/v1/borrow/requests/{requested.json()['id']}/review",
+            json={"decision": "approve"},
+        )
+        assert reviewed.status_code == 200
+
+        history = client.get("/api/v1/borrow/history")
+        assert history.status_code == 200
+        assert [event["action"] for event in history.json()] == [
+            "BORROW_REQUEST_APPROVED",
+            "BORROW_REQUESTED",
+        ]
+        assert history.json()[0]["actor_name"] == users[UserRole.TRIL_ADMIN].full_name
+        assert history.json()[0]["entity_type"] == "borrow_request"
     finally:
         client.close()
         db.close()

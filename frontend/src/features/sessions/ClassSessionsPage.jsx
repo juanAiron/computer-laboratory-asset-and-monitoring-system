@@ -919,8 +919,8 @@ export function ClassSessionsPage({ inModal = false } = {}) {
 
   return (
     <div>
-      <div className={`sticky top-0 z-30 -mx-4 px-4 py-2 md:-mx-8 md:px-8 ${inModal ? "bg-white" : "bg-page-background"}`}>
-        <div className="w-full px-3 py-2">
+      <div className={`sticky top-0 z-30 -mx-4 px-4 pt-1 md:-mx-8 md:px-8 ${inModal ? "bg-white" : "bg-page-background"}`}>
+        <div className="w-full px-3">
           {labsQuery.isError && (
             <p role="alert" className="mb-2 text-sm text-red-700">
               {t("Unable to load rooms.")}

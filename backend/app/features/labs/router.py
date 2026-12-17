@@ -7,6 +7,7 @@ from app.features.labs import service
 from app.features.labs.models import LabReservationStatus
 from app.features.labs.schemas import (
     LabReservationCreate,
+    LabReservationHistoryResponse,
     LabReservationResponse,
     LabReservationReview,
     LabRoomCreate,
@@ -63,6 +64,19 @@ def list_lab_reservation_requests(
     db: Session = Depends(get_db),
 ):
     return service.list_lab_reservation_requests(db, status_filter)
+
+
+@router.get(
+    "/reservations/history",
+    response_model=list[LabReservationHistoryResponse],
+)
+def list_lab_reservation_history(
+    _: User = Depends(
+        require_role(UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD, UserRole.CUSTODIAN)
+    ),
+    db: Session = Depends(get_db),
+):
+    return service.list_lab_reservation_history(db)
 
 
 @router.post(

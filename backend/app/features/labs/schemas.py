@@ -99,3 +99,13 @@ class LabReservationResponse(BaseModel):
     review_note: str | None
     reviewed_at: datetime | None
     created_at: datetime
+
+
+class LabReservationHistoryResponse(BaseModel):
+    id: int
+    action: str
+    actor_name: str | None
+    actor_role: UserRole | None
+    entity_id: int | None
+    details: str | None
+    created_at: datetime

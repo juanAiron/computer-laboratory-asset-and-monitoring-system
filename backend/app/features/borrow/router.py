@@ -8,6 +8,7 @@ from app.features.borrow.models import BorrowRequestStatus
 from app.features.borrow.schemas import (
     BorrowAvailableAssetResponse,
     BorrowCreate,
+    BorrowHistoryResponse,
     BorrowRequestCreate,
     BorrowRequestResponse,
     BorrowRequestReview,
@@ -79,6 +80,16 @@ def list_borrow_requests(
     db: Session = Depends(get_db),
 ):
     return service.list_borrow_requests(db, status_filter)
+
+
+@router.get("/history", response_model=list[BorrowHistoryResponse])
+def list_borrow_history(
+    _: User = Depends(
+        require_role(UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD, UserRole.CUSTODIAN)
+    ),
+    db: Session = Depends(get_db),
+):
+    return service.list_borrow_history(db)
 
 
 @router.post("/requests/{request_id}/review", response_model=BorrowRequestResponse)

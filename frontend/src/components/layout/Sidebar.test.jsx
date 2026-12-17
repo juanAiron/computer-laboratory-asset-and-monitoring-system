@@ -34,14 +34,28 @@ describe('Sidebar', () => {
       )
 
       expect(screen.getByRole('link', { name: 'Logs' }).getAttribute('href')).toBe('/logs')
+      expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/users')
       expect(screen.queryByRole('link', { name: 'My Borrowed Items' })).toBeNull()
     },
   )
 
-  it('hides repair tickets and reports from the sidebar', () => {
-    useAuth.mockReturnValue({
-      user: { role: 'tril_admin' },
-    })
+  it.each(['tril_admin', 'dept_head', 'custodian'])(
+    'hides the Users link for the %s role',
+    (role) => {
+      useAuth.mockReturnValue({ user: { role } })
+
+      render(
+        <MemoryRouter>
+          <Sidebar />
+        </MemoryRouter>,
+      )
+
+      expect(screen.queryByRole('link', { name: 'Users' })).toBeNull()
+    },
+  )
+
+  it('hides repair tickets and reports from the TRIL Administrator sidebar', () => {
+    useAuth.mockReturnValue({ user: { role: 'tril_admin' } })
 
     render(
       <MemoryRouter>
@@ -49,7 +63,6 @@ describe('Sidebar', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('/users')
     expect(screen.queryByRole('link', { name: 'Users & Roster' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Repair Tickets' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Reports & QR' })).toBeNull()

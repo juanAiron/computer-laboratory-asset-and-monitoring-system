@@ -56,6 +56,7 @@ export function DatePicker({
   onValueChange,
   minDate,
   maxDate,
+  allowedWeekdays,
   required = false,
   requiredMessage = "Choose a date before continuing.",
   disabled = false,
@@ -80,6 +81,9 @@ export function DatePicker({
   const renderedMenuPosition = menuPosition ?? lastMenuPositionRef.current;
   const minimumDate = parseDate(minDate);
   const maximumDate = parseDate(maxDate);
+  const allowedWeekdaySet = allowedWeekdays
+    ? new Set(allowedWeekdays)
+    : null;
   const today = toDateValue(new Date());
   const todayDate = parseDate(today);
   const calendarStart = new Date(
@@ -104,7 +108,8 @@ export function DatePicker({
   const canGoNext = maxMonthKey === null || visibleMonthKey < maxMonthKey;
   const canSelectToday =
     (!minimumDate || today >= toDateValue(minimumDate)) &&
-    (!maximumDate || today <= toDateValue(maximumDate));
+    (!maximumDate || today <= toDateValue(maximumDate)) &&
+    (!allowedWeekdaySet || allowedWeekdaySet.has(todayDate.getDay()));
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -347,6 +352,9 @@ export function DatePicker({
                       const outOfRange =
                         (minimumDate && dateValue < toDateValue(minimumDate)) ||
                         (maximumDate && dateValue > toDateValue(maximumDate));
+                      const weekdayNotAllowed =
+                        allowedWeekdaySet &&
+                        !allowedWeekdaySet.has(date.getDay());
                       return (
                         <div
                           key={dateValue}
@@ -358,7 +366,7 @@ export function DatePicker({
                             aria-label={formatLongDate(date)}
                             aria-pressed={selected}
                             aria-current={isToday ? "date" : undefined}
-                            disabled={Boolean(outOfRange)}
+                            disabled={Boolean(outOfRange || weekdayNotAllowed)}
                             onClick={() => selectDate(date)}
                             className={`flex h-9 w-9 items-center justify-center rounded-lg text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-30 ${
                               selected

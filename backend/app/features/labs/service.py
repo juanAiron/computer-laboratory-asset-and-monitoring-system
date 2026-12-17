@@ -114,6 +114,12 @@ def _validate_reservation_slot(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Reservation end time must be after its start time.",
         )
+    duration_minutes = (end_at - start_at).total_seconds() / 60
+    if duration_minutes < 60 or duration_minutes > 150:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Reservation duration must be at least 1 hour and no more than 2 hours 30 minutes.",
+        )
 
     local_start = start_at.astimezone(RESERVATION_TIMEZONE)
     local_end = end_at.astimezone(RESERVATION_TIMEZONE)
@@ -312,6 +318,30 @@ def list_lab_reservation_requests(
     return [
         _serialize_lab_reservation(reservation, lab, requester)
         for reservation, lab, requester in rows
+    ]
+
+
+def list_lab_reservation_history(db: Session) -> list[dict]:
+    rows = db.execute(
+        select(AuditLog, User.full_name, User.role)
+        .outerjoin(User, AuditLog.actor_id == User.id)
+        .where(
+            AuditLog.entity_type == "lab_reservation",
+            AuditLog.action.like("LAB_RESERVATION_%"),
+        )
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    ).all()
+    return [
+        {
+            "id": audit.id,
+            "action": audit.action,
+            "actor_name": actor_name,
+            "actor_role": actor_role,
+            "entity_id": audit.entity_id,
+            "details": audit.details,
+            "created_at": audit.created_at,
+        }
+        for audit, actor_name, actor_role in rows
     ]
 
 

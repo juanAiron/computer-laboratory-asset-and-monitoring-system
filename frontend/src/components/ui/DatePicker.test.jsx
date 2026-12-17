@@ -65,6 +65,30 @@ describe("DatePicker", () => {
     ).toBe(true);
   });
 
+  it("disables weekdays outside the allowed weekday list", () => {
+    render(
+      <DatePicker
+        label="Date"
+        value="2026-12-07"
+        allowedWeekdays={[1, 3, 5]}
+        onValueChange={vi.fn()}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Date: December 7, 2026" }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "December 7, 2026" }).disabled,
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: "December 8, 2026" }).disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "December 9, 2026" }).disabled,
+    ).toBe(false);
+  });
+
   it("reports required-date failures at the custom picker", () => {
     const { container } = render(
       <DatePicker

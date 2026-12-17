@@ -137,7 +137,6 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       const authenticatedUser = await loginWithGoogle(credentialResponse.credential)
-      toast.success('Signed in successfully.')
       navigate(getRoleHomePath(authenticatedUser), { replace: true })
     } catch (err) {
       const message = err.response?.data?.detail || 'Google sign-in failed.'
@@ -244,7 +243,6 @@ export function LoginPage() {
         }
         authenticatedUser = await loginLocal(email, password)
       }
-      toast.success(mode === 'signup' ? 'Account created successfully.' : 'Signed in successfully.')
       navigate(getRoleHomePath(authenticatedUser), { replace: true })
     } catch (err) {
       const message = err.response?.data?.detail || 'Invalid credentials.'

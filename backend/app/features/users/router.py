@@ -151,7 +151,7 @@ def get_instructor_profile(
 @router.post("", response_model=UserResponse, status_code=201)
 def create_user(
     payload: UserCreate,
-    current_user: User = Depends(require_role(UserRole.TRIL_ADMIN, UserRole.DEPT_HEAD)),
+    current_user: User = Depends(require_role(UserRole.TRIL_ADMIN)),
     db: Session = Depends(get_db),
 ):
     if payload.role in (UserRole.SUPER_ADMIN, UserRole.ADMINISTRATOR) and current_user.role != UserRole.SUPER_ADMIN:

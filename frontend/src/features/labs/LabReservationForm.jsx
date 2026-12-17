@@ -12,6 +12,18 @@ import { useAuth } from '../../hooks/useAuth'
 import { ROLES } from '../../utils/roles'
 
 const MAX_PARTICIPANTS = 12
+const MAX_INSTRUCTOR_DAYS = 3
+const MIN_DURATION_MINUTES = 60
+const MAX_DURATION_MINUTES = 150
+const DAYS = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+]
+const DAY_ABBREVIATIONS = ['M', 'T', 'W', 'Th', 'F', 'Sa']
 
 function getErrorMessage(error, fallback) {
   const detail = error.response?.data?.detail
@@ -21,6 +33,41 @@ function getErrorMessage(error, fallback) {
 function toLocalDateTimeValue(date) {
   const localTime = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
   return localTime.toISOString().slice(0, 16)
+}
+
+function getReservationDateValues(startDateValue, daysOfWeek) {
+  const startDate = new Date(`${startDateValue}T00:00`)
+  const startWeekday = (startDate.getDay() + 6) % 7
+
+  return daysOfWeek.map((day) => {
+    const date = new Date(startDate)
+    date.setDate(date.getDate() + ((day - startWeekday + 7) % 7))
+    const year = date.getFullYear()
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const dayOfMonth = String(date.getDate()).padStart(2, '0')
+    return `${year}-${month}-${dayOfMonth}`
+  })
+}
+
+function getNextAllowedDateValue(dateValue, daysOfWeek) {
+  const date = new Date(`${dateValue}T00:00`)
+  if (Number.isNaN(date.valueOf()) || !daysOfWeek.length) {
+    return dateValue
+  }
+  const allowedWeekdays = new Set(
+    daysOfWeek.map((day) => (day + 1) % 7),
+  )
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const candidate = new Date(date)
+    candidate.setDate(candidate.getDate() + offset)
+    if (allowedWeekdays.has(candidate.getDay())) {
+      const year = candidate.getFullYear()
+      const month = String(candidate.getMonth() + 1).padStart(2, '0')
+      const day = String(candidate.getDate()).padStart(2, '0')
+      return `${year}-${month}-${day}`
+    }
+  }
+  return dateValue
 }
 
 function getDepartmentDefaults(department) {
@@ -42,6 +89,7 @@ function getInitialForm(user, isStudent) {
   return {
     lab_room_id: '',
     date: '',
+    days_of_week: [0],
     start_time: '09:00',
     end_time: '11:00',
     course_name: user?.course_year || '',
@@ -91,8 +139,48 @@ export function LabReservationForm({
     }
   }, [participantsOpen])
 
+  useEffect(() => {
+    if (!form.date || !form.days_of_week.length) return
+    const nextDate = getNextAllowedDateValue(
+      form.date,
+      form.days_of_week,
+    )
+    if (nextDate !== form.date) {
+      setForm((current) => ({ ...current, date: nextDate }))
+    }
+  }, [form.date, form.days_of_week])
+
   const update = (field, value) =>
     setForm((current) => ({ ...current, [field]: value }))
+  const toggleDay = (day) => {
+    setError('')
+    const selected = form.days_of_week.includes(day)
+    if (isStudent) {
+      if (!selected) {
+        setForm((current) => ({ ...current, days_of_week: [day] }))
+      }
+      return
+    }
+    if (selected) {
+      setForm((current) => ({
+        ...current,
+        days_of_week: current.days_of_week.filter(
+          (selectedDay) => selectedDay !== day,
+        ),
+      }))
+      return
+    }
+    if (form.days_of_week.length >= MAX_INSTRUCTOR_DAYS) {
+      setError(`Instructors can select up to ${MAX_INSTRUCTOR_DAYS} days.`)
+      return
+    }
+    setForm((current) => ({
+      ...current,
+      days_of_week: [...current.days_of_week, day].sort(
+        (left, right) => left - right,
+      ),
+    }))
+  }
   const updateParticipant = (index, field, value) => {
     setForm((current) => ({
       ...current,
@@ -141,17 +229,48 @@ export function LabReservationForm({
   const submit = async (event) => {
     event.preventDefault()
     setError('')
-    const startAt = new Date(`${form.date}T${form.start_time}`)
-    const endAt = new Date(`${form.date}T${form.end_time}`)
+    if (!form.days_of_week.length) {
+      setError('Select at least one reservation day.')
+      return
+    }
+    const startMinutes =
+      Number(form.start_time.slice(0, 2)) * 60 +
+      Number(form.start_time.slice(3, 5))
+    const endMinutes =
+      Number(form.end_time.slice(0, 2)) * 60 +
+      Number(form.end_time.slice(3, 5))
+    const durationMinutes = endMinutes - startMinutes
+    if (
+      durationMinutes < MIN_DURATION_MINUTES ||
+      durationMinutes > MAX_DURATION_MINUTES
+    ) {
+      setError('Reservation duration must be at least 1 hour and no more than 2 hours 30 minutes.')
+      return
+    }
+    const reservationDates = getReservationDateValues(
+      form.date,
+      form.days_of_week,
+    )
+    const reservationTimes = reservationDates.map((date) => ({
+      startAt: new Date(`${date}T${form.start_time}`),
+      endAt: new Date(`${date}T${form.end_time}`),
+    }))
     if (
       !form.date ||
-      Number.isNaN(startAt.valueOf()) ||
-      Number.isNaN(endAt.valueOf())
+      reservationTimes.some(
+        ({ startAt, endAt }) =>
+          Number.isNaN(startAt.valueOf()) ||
+          Number.isNaN(endAt.valueOf()),
+      )
     ) {
       setError('Choose a valid utilization date and time.')
       return
     }
-    if (startAt <= new Date() || endAt <= startAt) {
+    if (
+      reservationTimes.some(
+        ({ startAt, endAt }) => startAt <= new Date() || endAt <= startAt,
+      )
+    ) {
       setError(
         'Choose a future time and make sure the finish time is after the start time.',
       )
@@ -186,25 +305,29 @@ export function LabReservationForm({
 
     setSubmitting(true)
     try {
-      await api.post('/labs/reservations', {
-        lab_room_id: Number(form.lab_room_id),
-        start_at: startAt.toISOString(),
-        end_at: endAt.toISOString(),
-        course_name: form.course_name.trim(),
-        purpose: form.purpose.trim(),
-        activity_type: form.activity_type,
-        department:
-          form.department_choice === 'Other'
-            ? form.department_other.trim()
-            : form.department_choice,
-        endorser_name: form.endorser_name.trim(),
-        equipment_brought: form.equipment_brought.trim() || 'None',
-        remarks: form.remarks.trim(),
-        participants,
-        attendee_count: isStudent
-          ? participants.length
-          : Number(form.attendee_count),
-      })
+      await Promise.all(
+        reservationTimes.map(({ startAt, endAt }) =>
+          api.post('/labs/reservations', {
+            lab_room_id: Number(form.lab_room_id),
+            start_at: startAt.toISOString(),
+            end_at: endAt.toISOString(),
+            course_name: form.course_name.trim(),
+            purpose: form.purpose.trim(),
+            activity_type: form.activity_type,
+            department:
+              form.department_choice === 'Other'
+                ? form.department_other.trim()
+                : form.department_choice,
+            endorser_name: form.endorser_name.trim(),
+            equipment_brought: form.equipment_brought.trim() || 'None',
+            remarks: form.remarks.trim(),
+            participants,
+            attendee_count: isStudent
+              ? participants.length
+              : Number(form.attendee_count),
+          }),
+        ),
+      )
       setForm(getInitialForm(user, isStudent))
       await onCreated()
     } catch (submitError) {
@@ -323,15 +446,61 @@ export function LabReservationForm({
                   className={inputClass}
                 />
               </label>
+              <fieldset>
+                <legend className="text-xs font-semibold text-evergreen">
+                  Reservation day{isStudent ? '' : 's'}
+                </legend>
+                {!form.days_of_week.length && (
+                  <p role="alert" className="mb-2 text-xs font-medium text-red-700">
+                    Select at least one day.
+                  </p>
+                )}
+                <div className="schedule-day-buttons reservation-day-buttons">
+                  {DAYS.map((day, index) => {
+                    const selected = form.days_of_week.includes(index)
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        aria-pressed={selected}
+                        aria-label={day}
+                        title={day}
+                        onClick={() => toggleDay(index)}
+                        className="schedule-day-btn"
+                      >
+                        <span
+                          className="schedule-day-btn__shadow"
+                          aria-hidden="true"
+                        />
+                        <span
+                          className="schedule-day-btn__edge"
+                          aria-hidden="true"
+                        />
+                        <span className="schedule-day-btn__front">
+                          {DAY_ABBREVIATIONS[index]}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+                <p className="mt-2 text-xs text-hunter-green">
+                  {isStudent
+                    ? 'Students can select one day for this reservation session.'
+                    : `Instructors can select up to ${MAX_INSTRUCTOR_DAYS} days for this reservation session.`}
+                </p>
+              </fieldset>
               <div className="grid gap-4 sm:grid-cols-3">
                 <label className="block text-xs font-semibold text-evergreen">
-                  Date of utilization
+                  Start date for reservation week
                   <DatePicker
                     id="reservation-utilization-date"
-                    label="Date of utilization"
+                    label="Start date for reservation week"
                     required
                     minDate={toLocalDateTimeValue(new Date()).slice(0, 10)}
                     value={form.date}
+                    allowedWeekdays={form.days_of_week.map(
+                      (day) => (day + 1) % 7,
+                    )}
                     onValueChange={(value) => update('date', value)}
                     className={inputClass}
                   />

@@ -800,6 +800,71 @@ describe('UsersManagePage', () => {
     expect(role.compareDocumentPosition(fullName) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('does not show Add Users for Department Heads', () => {
+    authState.user = { id: 2, role: 'dept_head' }
+
+    render(<UsersManagePage />)
+
+    expect(screen.queryByRole('button', { name: 'Add Users' })).toBeNull()
+  })
+
+  it('does not show the Action column for Department Heads', async () => {
+    authState.user = { id: 2, role: 'dept_head' }
+    api.get.mockResolvedValue({
+      data: [{
+        id: 3,
+        email: 'student@example.invalid',
+        full_name: 'Student User',
+        role: 'student',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+
+    await screen.findByText('Student User')
+    expect(screen.queryByRole('columnheader', { name: 'Action' })).toBeNull()
+  })
+
+  it('does not show the Action column for TRIL Administrators', async () => {
+    authState.user = { id: 2, role: 'tril_admin' }
+    api.get.mockResolvedValue({
+      data: [{
+        id: 3,
+        email: 'student@example.invalid',
+        full_name: 'Student User',
+        role: 'student',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+
+    await screen.findByText('Student User')
+    expect(screen.queryByRole('columnheader', { name: 'Action' })).toBeNull()
+  })
+
+  it('removes administrator role choices for a TRIL Coordinator', () => {
+    authState.user = { id: 2, role: 'tril_admin' }
+    api.get.mockResolvedValue({
+      data: [{
+        id: 3,
+        email: 'student@example.invalid',
+        full_name: 'Student User',
+        role: 'student',
+        is_active: true,
+      }],
+    })
+
+    render(<UsersManagePage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add Users' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Add user' })
+    const role = within(dialog).getByRole('combobox', { name: 'User role' })
+    expect(within(role).queryByRole('option', { name: 'Super Administrator' })).toBeNull()
+    expect(within(role).queryByRole('option', { name: 'Administrator' })).toBeNull()
+  })
+
   it('requires course and year for students, but not other roles', async () => {
     render(<UsersManagePage />)
     fireEvent.click(screen.getByRole('button', { name: 'Add Users' }))

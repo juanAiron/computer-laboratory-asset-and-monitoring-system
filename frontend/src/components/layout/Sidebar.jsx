@@ -41,7 +41,7 @@ export const NAV_ITEMS = [
   { to: '/consumables', label: 'Consumables', icon: Package, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
   { to: '/repairs', label: 'Repair Tickets', icon: Wrench, roles: Object.values(ROLES) },
   { to: '/reports', label: 'Reports & QR', icon: FileSpreadsheet, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD, ROLES.CUSTODIAN] },
-  { to: '/users', label: 'Users', icon: Users, roles: [ROLES.TRIL_ADMIN, ROLES.DEPT_HEAD] },
+  { to: '/users', label: 'Users', icon: Users, roles: [ROLES.SUPER_ADMIN, ROLES.ADMINISTRATOR] },
 ]
 
 export const STUDENT_NAV_ITEMS = [

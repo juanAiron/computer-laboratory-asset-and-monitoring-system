@@ -22,7 +22,7 @@ import { StatusSelect } from '../../components/ui/StatusSelect'
 import { InstructorAvatar } from '../instructors/InstructorAvatar'
 import { useAuth } from '../../hooks/useAuth'
 import { useTranslation } from '../../utils/i18n'
-import { hasAdminAccess, ROLE_LABELS, ROLES } from '../../utils/roles'
+import { getAssignableRoleEntries, hasAdminAccess, ROLE_LABELS, ROLES } from '../../utils/roles'
 import { AddUserModal } from './AddUserModal'
 
 const ROLE_FILTERS = [
@@ -225,6 +225,7 @@ export function UsersManagePage() {
         : 'Total users',
   )
   const displayedUserCount = loading || error ? '—' : visibleUsers.length
+  const hideUserActions = [ROLES.DEPT_HEAD, ROLES.TRIL_ADMIN].includes(user?.role)
 
   useEffect(() => {
     if (!selectVisibleCheckboxRef.current) return
@@ -661,18 +662,20 @@ export function UsersManagePage() {
               </PopupPresence>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setError('')
-                setCreateUserError('')
-                setAddingUser(true)
-              }}
-              className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-hunter-green px-4 text-sm font-semibold text-cornsilk hover:bg-evergreen"
-            >
-              <UserPlus className="h-4 w-4" aria-hidden="true" />
-              {t('Add Users')}
-            </button>
+            {user?.role !== ROLES.DEPT_HEAD && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError('')
+                  setCreateUserError('')
+                  setAddingUser(true)
+                }}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-hunter-green px-4 text-sm font-semibold text-cornsilk hover:bg-evergreen"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                {t('Add Users')}
+              </button>
+            )}
           </div>
           <PopupPresence show={selectedAccounts.length > 0} duration={180}>
             {selectedAccounts.length > 0 ? (
@@ -696,15 +699,8 @@ export function UsersManagePage() {
                 className="w-full"
               >
                 <option value="">{t('Role')}</option>
-                {Object.entries(ROLE_LABELS).map(([role, label]) => (
-                  <option
-                    key={role}
-                    value={role}
-                    disabled={
-                      [ROLES.SUPER_ADMIN, ROLES.ADMINISTRATOR].includes(role)
-                      && user?.role !== ROLES.SUPER_ADMIN
-                    }
-                  >
+                {getAssignableRoleEntries(user?.role).map(([role, label]) => (
+                  <option key={role} value={role}>
                     {t(label)}
                   </option>
                 ))}
@@ -764,14 +760,28 @@ export function UsersManagePage() {
           <div className="flex h-full min-w-[1550px] flex-col">
             <table className="w-full table-fixed text-left text-sm">
               <colgroup>
-                <col className="w-[16%]" />
-                <col className="w-[13%]" />
-                <col className="w-[17%]" />
-                <col className="w-[8%]" />
-                <col className="w-[12%]" />
-                <col className="w-[9%]" />
-                <col className="w-[11%]" />
-                <col className="w-[14%]" />
+                {hideUserActions ? (
+                  <>
+                    <col className="w-[17%]" />
+                    <col className="w-[14%]" />
+                    <col className="w-[18%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[13%]" />
+                    <col className="w-[14%]" />
+                    <col className="w-[15%]" />
+                  </>
+                ) : (
+                  <>
+                    <col className="w-[16%]" />
+                    <col className="w-[13%]" />
+                    <col className="w-[17%]" />
+                    <col className="w-[8%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[9%]" />
+                    <col className="w-[11%]" />
+                    <col className="w-[14%]" />
+                  </>
+                )}
               </colgroup>
               <thead className="border-b border-palm-leaf/20 bg-gray-100 text-evergreen shadow-sm">
                 <tr>
@@ -795,7 +805,7 @@ export function UsersManagePage() {
                   <th className="px-4 py-3 text-center">{t('Status')}</th>
                   <th className="px-4 py-3">{t('Joined Date')}</th>
                   <th className="px-4 py-3">{t('Last Active')}</th>
-                  <th className="px-4 py-3">{t('Action')}</th>
+                  {!hideUserActions && <th className="px-4 py-3">{t('Action')}</th>}
                 </tr>
               </thead>
             </table>
@@ -806,20 +816,34 @@ export function UsersManagePage() {
             >
               <table className="w-full table-fixed text-left text-sm">
                 <colgroup>
-                  <col className="w-[16%]" />
-                  <col className="w-[13%]" />
-                  <col className="w-[17%]" />
-                  <col className="w-[8%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[9%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[14%]" />
+                  {hideUserActions ? (
+                    <>
+                      <col className="w-[17%]" />
+                      <col className="w-[14%]" />
+                      <col className="w-[18%]" />
+                      <col className="w-[9%]" />
+                      <col className="w-[13%]" />
+                      <col className="w-[14%]" />
+                      <col className="w-[15%]" />
+                    </>
+                  ) : (
+                    <>
+                      <col className="w-[16%]" />
+                      <col className="w-[13%]" />
+                      <col className="w-[17%]" />
+                      <col className="w-[8%]" />
+                      <col className="w-[12%]" />
+                      <col className="w-[9%]" />
+                      <col className="w-[11%]" />
+                      <col className="w-[14%]" />
+                    </>
+                  )}
                 </colgroup>
                 <tbody key={roleFilter || 'all-users'}>
                   {loading ? (
-                    <tr className="user-filter-row-enter"><td colSpan="8" className="px-4 py-8 text-center text-hunter-green">{t('Loading users...')}</td></tr>
+                    <tr className="user-filter-row-enter"><td colSpan={hideUserActions ? 7 : 8} className="px-4 py-8 text-center text-hunter-green">{t('Loading users...')}</td></tr>
                   ) : visibleUsers.length === 0 ? (
-                    <tr className="user-filter-row-enter"><td colSpan="8" className="px-4 py-8 text-center text-hunter-green">{t('No users match these filters.')}</td></tr>
+                    <tr className="user-filter-row-enter"><td colSpan={hideUserActions ? 7 : 8} className="px-4 py-8 text-center text-hunter-green">{t('No users match these filters.')}</td></tr>
                   ) : visibleUsers.map((account) => (
                     <tr
                       key={account.id}
@@ -895,15 +919,8 @@ export function UsersManagePage() {
                           menuMinWidth={220}
                           className="w-[220px] text-sm"
                         >
-                          {Object.entries(ROLE_LABELS).map(([role, label]) => (
-                            <option
-                              key={role}
-                              value={role}
-                              disabled={
-                                [ROLES.SUPER_ADMIN, ROLES.ADMINISTRATOR].includes(role)
-                                && user?.role !== ROLES.SUPER_ADMIN
-                              }
-                            >
+                          {getAssignableRoleEntries(user?.role).map(([role, label]) => (
+                            <option key={role} value={role}>
                               {t(label)}
                             </option>
                           ))}
@@ -941,40 +958,42 @@ export function UsersManagePage() {
                           ? formatUserTimestamp(account.last_login_at, true)
                           : t('Never')}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-nowrap gap-1 whitespace-nowrap">
-                          {hasAdminAccess(user)
-                            && (account.has_local_password || account.role === ROLES.STUDENT) && (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmPasswordResetAccount(account)}
-                              disabled={
-                                hasSelectedUsers
-                                || account.id === user.id
-                                || resettingUserId === account.id
-                              }
-                              title={account.id === user.id ? t('Cannot reset your own password here.') : undefined}
-                              className="inline-flex items-center gap-1 rounded-lg border border-palm-leaf/50 px-1.5 py-1 text-[11px] font-semibold hover:bg-evergreen/5 disabled:opacity-50"
-                            >
-                              <KeyRound className="h-3 w-3" aria-hidden="true" />
-                              {t(resettingUserId === account.id ? 'Resetting...' : 'Reset password')}
-                            </button>
-                          )}
-                          {user?.role === ROLES.SUPER_ADMIN
-                            && account.role !== ROLES.SUPER_ADMIN
-                            && account.id !== user.id && (
+                      {!hideUserActions && (
+                        <td className="px-4 py-3">
+                          <div className="flex flex-nowrap gap-1 whitespace-nowrap">
+                            {hasAdminAccess(user)
+                              && (account.has_local_password || account.role === ROLES.STUDENT) && (
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteAccount(account)}
-                                disabled={hasSelectedUsers || deletingUserId === account.id}
-                                className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-1.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                onClick={() => setConfirmPasswordResetAccount(account)}
+                                disabled={
+                                  hasSelectedUsers
+                                  || account.id === user.id
+                                  || resettingUserId === account.id
+                                }
+                                title={account.id === user.id ? t('Cannot reset your own password here.') : undefined}
+                                className="inline-flex items-center gap-1 rounded-lg border border-palm-leaf/50 px-1.5 py-1 text-[11px] font-semibold hover:bg-evergreen/5 disabled:opacity-50"
                               >
-                                <Trash2 className="h-3 w-3" aria-hidden="true" />
-                                {t('Delete')}
+                                <KeyRound className="h-3 w-3" aria-hidden="true" />
+                                {t(resettingUserId === account.id ? 'Resetting...' : 'Reset password')}
                               </button>
-                          )}
-                        </div>
-                      </td>
+                            )}
+                            {user?.role === ROLES.SUPER_ADMIN
+                              && account.role !== ROLES.SUPER_ADMIN
+                              && account.id !== user.id && (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteAccount(account)}
+                                  disabled={hasSelectedUsers || deletingUserId === account.id}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-1.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                  {t('Delete')}
+                                </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -988,6 +1007,7 @@ export function UsersManagePage() {
           <AddUserModal
             error={createUserError}
             saving={savingUser}
+            actorRole={user?.role}
             onClose={() => {
               setAddingUser(false)
               setCreateUserError('')

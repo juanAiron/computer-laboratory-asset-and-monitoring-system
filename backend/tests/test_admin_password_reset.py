@@ -204,6 +204,38 @@ def test_reset_endpoint_rejects_non_administrator():
     engine.dispose()
 
 
+def test_department_head_cannot_create_users():
+    engine = _database()
+    db = Session(engine)
+    department_head = User(
+        email="dept.head@example.test",
+        full_name="Department Head",
+        role=UserRole.DEPT_HEAD,
+    )
+    db.add(department_head)
+    db.commit()
+
+    app = FastAPI()
+    app.include_router(users_router, prefix="/api/v1")
+    app.dependency_overrides[get_current_user] = lambda: department_head
+    app.dependency_overrides[get_db] = lambda: db
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/users",
+            json={
+                "email": "new.student@slu.edu.ph",
+                "full_name": "New Student",
+                "role": "student",
+                "course_year": "BSIT 2",
+            },
+        )
+
+    assert response.status_code == 403
+    db.close()
+    engine.dispose()
+
+
 def test_administrator_can_use_admin_endpoints_but_cannot_change_user_roles():
     engine = _database()
     db = Session(engine)

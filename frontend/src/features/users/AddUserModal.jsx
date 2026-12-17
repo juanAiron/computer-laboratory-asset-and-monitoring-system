@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
-import { ROLE_LABELS } from '../../utils/roles'
+import { getAssignableRoleEntries } from '../../utils/roles'
 
 const GOOGLE_ONLY_ROLES = new Set(['student', 'instructor'])
 const GOOGLE_EMAIL_DOMAIN = '@slu.edu.ph'
 
-export function AddUserModal({ error, saving, onClose, onSubmit, popupPresence = false }) {
+export function AddUserModal({ error, saving, onClose, onSubmit, popupPresence = false, actorRole }) {
   const [form, setForm] = useState({
     full_name: '',
     email: '',
@@ -90,7 +90,7 @@ export function AddUserModal({ error, saving, onClose, onSubmit, popupPresence =
               menuMinWidth={220}
               className={inputClass}
             >
-              {Object.entries(ROLE_LABELS).map(([role, label]) => (
+              {getAssignableRoleEntries(actorRole).map(([role, label]) => (
                 <option key={role} value={role}>{label}</option>
               ))}
             </DropdownSelect>

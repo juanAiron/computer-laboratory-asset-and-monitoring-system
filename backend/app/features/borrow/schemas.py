@@ -68,3 +68,14 @@ class BorrowRequestResponse(BaseModel):
     reviewed_at: datetime | None
     borrow_id: int | None
     created_at: datetime
+
+
+class BorrowHistoryResponse(BaseModel):
+    id: int
+    action: str
+    actor_name: str | None
+    actor_role: str | None
+    entity_type: str
+    entity_id: int | None
+    details: str | None
+    created_at: datetime

@@ -20,6 +20,13 @@ export const ROLE_LABELS = {
   student: 'Student',
 }
 
+export function getAssignableRoleEntries(actorRole) {
+  return Object.entries(ROLE_LABELS).filter(([role]) => (
+    actorRole === ROLES.SUPER_ADMIN
+    || ![ROLES.SUPER_ADMIN, ROLES.ADMINISTRATOR].includes(role)
+  ))
+}
+
 export function hasAdminAccess(user) {
   return ADMIN_ROLES.includes(user?.role)
 }

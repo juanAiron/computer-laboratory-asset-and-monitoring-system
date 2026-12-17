@@ -101,7 +101,6 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     try {
       await api.post('/auth/logout')
-      toast.success('Signed out successfully.')
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Unable to sign out.')
     } finally {

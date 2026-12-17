@@ -91,6 +91,19 @@
   padding-top: 8px;
 }
 
+.reservation-day-buttons {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  flex-wrap: nowrap;
+  gap: clamp(6px, 1.5vw, 12px);
+}
+
+.reservation-day-buttons .schedule-day-btn {
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
+
 .schedule-day-btn {
   position: relative;
   width: 88px;

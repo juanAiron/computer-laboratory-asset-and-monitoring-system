@@ -68,6 +68,79 @@ afterEach(() => {
 })
 
 describe('BorrowManagePage', () => {
+  it('shows reservation and equipment audit activity together in History', async () => {
+    api.get.mockImplementation((path) => Promise.resolve({
+      data: path === '/labs/reservations/history'
+        ? [{
+          id: 8,
+          action: 'LAB_RESERVATION_APPROVED',
+          actor_name: 'TRIL Coordinator',
+          actor_role: 'tril_admin',
+          entity_id: 21,
+          details: 'Approved lab reservation for D526',
+          created_at: '2026-12-17T02:00:00Z',
+        }]
+        : path === '/borrow/history'
+          ? [{
+            id: 12,
+            action: 'BORROW_REQUEST_APPROVED',
+            actor_name: 'Lab Custodian',
+            actor_role: 'custodian',
+            entity_type: 'borrow_request',
+            entity_id: 31,
+            details: 'Approved request for KB-02',
+            created_at: '2026-12-17T03:00:00Z',
+          }]
+        : path === '/labs/reservations/requests'
+          ? [reservation]
+          : [],
+    }))
+
+    render(
+      <ToastProvider>
+        <BorrowManagePage />
+      </ToastProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /History/ }))
+    expect(screen.queryByRole('button', { name: /Equipment history/ })).toBeNull()
+    const historyTable = await screen.findByRole('region', { name: 'History table' })
+    expect(within(historyTable).getByRole('columnheader', { name: 'Date & time' })).toBeTruthy()
+    expect(within(historyTable).getByRole('columnheader', { name: 'Type' })).toBeTruthy()
+    expect(within(historyTable).getByText('Reservation approved')).toBeTruthy()
+    expect(within(historyTable).getByText('TRIL Coordinator')).toBeTruthy()
+    expect(within(historyTable).getByText('Approved lab reservation for D526')).toBeTruthy()
+    expect(within(historyTable).getByText('Reservation #21')).toBeTruthy()
+    expect(within(historyTable).getByText('Equipment request approved')).toBeTruthy()
+    expect(within(historyTable).getByText('Lab Custodian')).toBeTruthy()
+    expect(within(historyTable).getByText('Approved request for KB-02')).toBeTruthy()
+    expect(within(historyTable).getByText('Request #31')).toBeTruthy()
+
+    fireEvent.change(screen.getByRole('searchbox', {
+      name: 'Search reservation and equipment history',
+    }), {
+      target: { value: 'denied' },
+    })
+    expect(within(historyTable).getByText('No activities match your search.')).toBeTruthy()
+  })
+
+  it('does not show the Actions column for Department Heads', async () => {
+    useAuth.mockReturnValue({ user: { role: 'dept_head' } })
+
+    render(
+      <ToastProvider>
+        <BorrowManagePage />
+      </ToastProvider>,
+    )
+
+    const tableRegion = await screen.findByRole('region', {
+      name: 'Lab reservation requests table',
+    })
+    expect(within(tableRegion).queryByRole('columnheader', { name: 'Actions' })).toBeNull()
+    expect(within(tableRegion).queryByRole('button', { name: 'Approve reservation 21' })).toBeNull()
+    expect(within(tableRegion).queryByRole('button', { name: 'Deny reservation 21' })).toBeNull()
+  })
+
   it('shows lab reservations in a table with expandable details and review actions', async () => {
     render(
       <ToastProvider>

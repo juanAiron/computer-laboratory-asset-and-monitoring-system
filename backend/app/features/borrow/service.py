@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -218,6 +218,39 @@ def create_borrow_request(
     db.commit()
     db.refresh(request)
     return _serialize_borrow_request(request, asset, requester)
+
+
+def list_borrow_history(db: Session) -> list[dict]:
+    rows = db.execute(
+        select(AuditLog, User.full_name, User.role)
+        .outerjoin(User, AuditLog.actor_id == User.id)
+        .where(
+            or_(
+                and_(
+                    AuditLog.entity_type == "borrow_request",
+                    AuditLog.action.like("BORROW_REQUEST_%"),
+                ),
+                and_(
+                    AuditLog.entity_type == "borrow",
+                    AuditLog.action.in_(("ASSET_CHECKED_OUT", "ASSET_RETURNED")),
+                ),
+            )
+        )
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    ).all()
+    return [
+        {
+            "id": audit.id,
+            "action": audit.action,
+            "actor_name": actor_name,
+            "actor_role": actor_role.value if actor_role else None,
+            "entity_type": audit.entity_type,
+            "entity_id": audit.entity_id,
+            "details": audit.details,
+            "created_at": audit.created_at,
+        }
+        for audit, actor_name, actor_role in rows
+    ]
 
 
 def review_borrow_request(
